@@ -76,7 +76,7 @@ Item {
             radius: 28; color: Theme.fill(Theme.level(2), .94, "widgets")
             Column {
                 anchors.centerIn: parent; spacing: 2
-                MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "HH:mm"); font.pixelSize: Math.min(hw.height * .34, hw.width * .26); font.weight: Font.Black; font.features: {"tnum": 1} }
+                MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "HH:mm"); font.pixelSize: Math.min(hw.height * .34, hw.width * .26); font.weight: Font.Bold; font.features: {"tnum": 1} }
                 MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "dddd d MMMM"); role: "labelS"; color: Theme.subtext }
             }
         }

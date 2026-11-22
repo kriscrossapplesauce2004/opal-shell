@@ -7,7 +7,7 @@ import Quickshell.Wayland
 Scope {
     id: h
     property var prefs: ({mode:"desktop", palette:0, light:false, glass:0.78, favorites:[], recent:[], wallpaper:0, wallpaperPath:"", wallpaperFit:"crop", wallpaperDim:.15, desktopWidgets:true, resumeSuggestions:true, dynamicColors:false, dynamicPalette:{}, colorScheme:"scheme-tonal-spot"})
-    property var status: ({workspace:1, workspaces:[], windows:[], title:"Your desktop", volume:0, muted:false, network:"Connecting…", wifi:false, bluetooth:false, track:"", artist:"", art:"", playing:false, battery:-1, batteries:[], charging:false, brightness:-1, uptime:"", profile:"", governor:"", hypr:false})
+    property var status: ({workspace:1, workspaces:[], windows:[], title:"Your desktop", volume:0, muted:false, network:"Connecting…", track:"", artist:"", art:"", playing:false, battery:-1, batteries:[], charging:false, brightness:-1, uptime:"", profile:"", governor:"", hypr:false})
     // CPU and memory arrive in their own 'load' event, so status stays quiet between real changes.
     property var load: ({cpu:0, memory:0})
     function sameValue(a,b) { return a===b || JSON.stringify(a)===JSON.stringify(b); }
@@ -108,6 +108,8 @@ Scope {
     // Wheel input changes the volume but does not open the drawer.
     function audioScroll(steps,screen) {osdScreen=screen||chooseScreen();volume(Math.max(0,Math.min(100,status.volume+steps*2)));}
     property string page: ""
+    // A 3D world is open. The flat bars stay out of it.
+    property bool immersive: false
     // The old convergence page now lives in Settings → Displays.
     onPageChanged:{if(page==="convergence"){settingsSection="displays";page="settings";return;}
         // The old "Make it yours" panel repeated Settings, so its callers land on Wallpaper & style.
@@ -153,6 +155,8 @@ Scope {
     property bool systemOskRunning:false
     property bool systemOskVisible:false
     property string systemOskDetail:""
+    // A hardware keyboard is connected, so touch keyboards stay closed.
+    property bool hardwareKeyboard:false
     readonly property bool systemOskReady:systemOskAvailable&&systemOskRunning
     property var clipboardItems: []
     property bool clipboardPaused: false
@@ -279,13 +283,19 @@ Scope {
     // Without grim or a quick answer the studio still opens, over the live screen.
     Timer { id: captureFallback; interval: 900; onTriggered: if (Hub.captureWanted) { Hub.captureWanted = false; Hub.captureOpen = true; } }
     property string osd: ""
+    // The kind of OSD that shows. OsdState describes each kind.
+    property string osdKind: "volume"
     property var osdScreen:null
     property bool osdHovered:false
-    function showVolumeOsd() {
+    // True after the first status from the backend, so startup values never open an OSD.
+    property bool statusReady:false
+    function showOsd(kind) {
         if(!osdScreen)osdScreen=chooseScreen();
-        osd=status.muted ? "Muted" : "Volume";
+        osdKind=kind;
+        osd=kind;
         osdTimer.restart();
     }
+    function showVolumeOsd() {showOsd("volume");}
     property int focusSeconds: 25*60
     property bool focusRunning: false
     property bool preferencesLoaded: false
@@ -861,9 +871,9 @@ Scope {
                     if(e.event === "status") {
                         // Partial deltas: only skip when every field present is unchanged.
                         if(Object.keys(e.data).some(k=>!h.sameValue(e.data[k],h.status[k]))) {
-                            if (h.preferencesLoaded && ((e.data.volume!==undefined && e.data.volume!==h.status.volume) || (e.data.muted!==undefined && e.data.muted!==h.status.muted))) { h.osdScreen=h.chooseScreen();h.showVolumeOsd(); }
                             h.status=Object.assign({},h.status,e.data);
                         }
+                        if(e.data.network!==undefined)h.statusReady=true;
                     } else if(e.event === "load") {
                         if(Object.keys(e.data).some(k=>!h.sameValue(e.data[k],h.load[k]))) h.load=Object.assign({},h.load,e.data);
                     } else if(e.event === "compositor") {
@@ -902,7 +912,7 @@ Scope {
                     else if(e.event === "lock") h.lock();
                     else if(e.event === "unlock") h.locked=false;
                     else if(e.event === "controller") { h.controller=e.connected;h.controllerName=e.name||""; }
-                    else if(e.event === "systemOsk") {h.systemOskAvailable=!!e.available;h.systemOskRunning=!!e.running;h.systemOskVisible=!!e.visible;h.systemOskDetail=e.detail||"";}
+                    else if(e.event === "systemOsk") {h.systemOskAvailable=!!e.available;h.systemOskRunning=!!e.running;h.systemOskVisible=!!e.visible;h.systemOskDetail=e.detail||"";h.hardwareKeyboard=!!e.hardware;}
                     else if(e.event === "libraryArt") h.gameArt=e.data;
                     else if(e.event === "gameLibrary") h.games=e.data;
                     else if(e.event === "link") {h.linkStatus=e.status||"off";h.linkDetail=e.detail||"";h.linkDevices=e.devices||[];if(h.linkPairRequest&&!h.linkDevices.some(d=>d.id===h.linkPairRequest.id&&d.pairRequested))h.linkPairRequest=null;}

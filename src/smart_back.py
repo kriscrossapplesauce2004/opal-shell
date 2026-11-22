@@ -13,7 +13,7 @@ ALT_LEFT_CLASSES = (
     'firefox', 'librewolf', 'zen', 'floorp', 'waterfox',
     'chromium', 'google-chrome', 'brave-browser', 'vivaldi', 'microsoft-edge',
     'org.kde.dolphin', 'dolphin', 'org.gnome.nautilus', 'nautilus',
-    'thunar', 'pcmanfm', 'nemo', 'org.gnome.epiphany',
+    'thunar', 'pcmanfm', 'nemo', 'org.gnome.epiphany', 'dev.opal.browser',
 )
 
 DIALOG_WORDS = ('dialog', 'preferences', 'properties', 'confirm', 'open file', 'save as', 'save file', 'choose')

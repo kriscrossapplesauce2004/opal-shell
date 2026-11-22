@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // Shared phone and tablet state: gestures, split view, pen, torch, battery and task-aware data.
 Scope {
@@ -13,6 +14,23 @@ Scope {
     // A wide phone output is a tablet when its shorter side is at least 600 logical pixels.
     function isTablet(screen) { return !!screen && Math.min(screen.width, screen.height) >= 600 && Hub.layoutFor(screen.width, screen.height, screen.name) === "phone"; }
     function phoneScreens() { return Quickshell.screens.filter(sc => Hub.layoutFor(sc.width, sc.height, sc.name) === "phone"); }
+    // The panel cutout (notch) that lunaOS reports, in physical pixels of the panel.
+    property var display: ({cutouts: []})
+    FileView {
+        path: Quickshell.env("OPAL_DISPLAY_INFO") || "/run/luna/display.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { s.display = JSON.parse(text()); } catch (error) { s.display = {cutouts: []}; } }
+    }
+    // Give the top cutout of a screen in logical pixels, or null when the screen is not the panel in its own orientation.
+    function cutoutFor(screen) {
+        const d = display, c = d && d.cutouts && d.cutouts[0];
+        if (!screen || !c || !d.width || !d.height || (d.connector && screen.name !== d.connector)) return null;
+        if ((screen.width < screen.height) !== (d.width < d.height) || c.y > 0) return null;
+        const k = screen.width / d.width;
+        return {x: c.x * k, y: 0, width: c.width * k, height: c.height * k};
+    }
     // Icon grid metrics shared by home, drawer and folders, so every icon grid has the same rhythm.
     function columnsFor(width, wide) {
         const forced = Hub.prefs.phoneRows;

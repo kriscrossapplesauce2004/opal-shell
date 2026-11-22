@@ -26,11 +26,13 @@ Item {
         else if(c.action==="focus") {Hub.focusSeconds=25*60;Hub.focusRunning=true;Hub.message("25 minutes. One thing at a time.");Hub.close();}
         else Hub.mode(c.action);
     }
+    // On a desktop, picking an app opens a new window. Phones and console mode go back to the one already open.
+    function open(app) {if(phone||consoleMode)Hub.launch(app);else Hub.launchNew(app);}
     function accept() {
         if(Hub.query.startsWith("=")) { if(Hub.calculation!=="") {Hub.command({action:"clipboard",text:Hub.calculation});Hub.message("Result copied");} }
         else if(Hub.query.startsWith("?")) {Hub.command({action:"web",text:Hub.query.slice(1)});Hub.close();}
         else if(Hub.query.startsWith(">")) {if(filteredCommands.length)invokeCommand(filteredCommands[0]);}
-        else if(results.length)Hub.launch(results[Math.max(0,grid.currentIndex)]);
+        else if(results.length)open(results[Math.max(0,grid.currentIndex)]);
     }
     function navigation(key) {
         if(key==="back") {if(Hub.query!=="")Hub.query="";else Hub.close();return;}
@@ -124,7 +126,7 @@ icon:Hub.query!=="" ? "close" : "spark";compact:true;tooltip:Hub.query!=="" ? "C
                 MText {text:"Pick up where you left off";font.weight:Font.DemiBold;font.pixelSize:13;color:Theme.subtext}
                 RowLayout {Layout.fillWidth:true;spacing:8
                     Repeater {model:Hub.recentApps
-                        AppTile {required property var modelData;required property int index;app:modelData;tintIndex:index;Layout.fillWidth:true;Layout.preferredHeight:112;showPin:false;onActivated:Hub.launch(app)}
+                        AppTile {required property var modelData;required property int index;app:modelData;tintIndex:index;Layout.fillWidth:true;Layout.preferredHeight:112;showPin:false;onActivated:l.open(app)}
                     }
                 }
             }
@@ -146,7 +148,7 @@ names[Qt.Key_Left]="left";names[Qt.Key_Right]="right";names[Qt.Key_Up]="up";name
                         required property var modelData;required property int index
                         width:grid.cellWidth;height:grid.cellHeight
                         AppTile {anchors {fill:parent;margins:5}
-bare:true;app:modelData;tintIndex:index;large:l.consoleMode;selected:grid.activeFocus&&grid.currentIndex===index;onActivated:Hub.launch(app)}
+bare:true;app:modelData;tintIndex:index;large:l.consoleMode;selected:grid.activeFocus&&grid.currentIndex===index;onActivated:l.open(app)}
                     }
                     MText {anchors.centerIn:parent;visible:l.results.length===0;text:Hub.category==="Games" ? "No desktop game entries yet.\nOpen Steam above, or choose All apps." : "Nothing here yet.\nTry another search, or pin an app with right-click.";horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;width:parent.width-30;color:Theme.subtext;font.pixelSize:16}
                 }
@@ -171,7 +173,7 @@ spacing:12
             Appearance {visible:l.section==="style";Layout.fillWidth:true;Layout.fillHeight:true;compact:l.phone}
             WindowSwitcher {visible:l.section==="windows";Layout.fillWidth:true;Layout.fillHeight:true;layoutMode:"desktop";active:visible}
             SearchKeyboard {
-                visible:l.phone&&l.section==="apps"&&l.keyboardOpen&&!Hub.systemOskReady
+                visible:l.phone&&l.section==="apps"&&l.keyboardOpen&&!Hub.systemOskReady&&!Hub.hardwareKeyboard
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(implicitHeight,l.height*.38)
                 inputTarget:search;contextLabel:"Search apps & more";returnLabel:"Search"
                 onInsert:{Hub.query=search.text;if(Hub.query.startsWith("="))Hub.command({action:"calculate",text:Hub.query.slice(1).trim()});}

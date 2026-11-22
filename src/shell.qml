@@ -8,6 +8,8 @@ import Quickshell.Wayland
 ShellRoot {
     id:root
     Component.onCompleted:Quickshell.watchFiles=false
+    // QML creates a singleton on first use, and OsdState must watch from the start on every layout.
+    readonly property var osdWatcher:OsdState
     readonly property bool fpsEnabled:Quickshell.env("DET_OPAL_FPS")==="1"
     property int fpsFrames:0
     property int fps:0
@@ -16,11 +18,15 @@ ShellRoot {
     Timer {interval:500;repeat:true;running:root.fpsEnabled;onTriggered:{root.fps=Math.round(root.fpsFrames*2);root.fpsFrames=0;}}
     IpcHandler {
         target:"opal"
+        function immersive(on:bool):void {Hub.immersive=on;}
+        function leave3d():string {Hub.immersive=false;Hub.command({action:"room3d",verb:"close"});return "Left 3D mode";}
+        function room3d(verb:string):string {if(verb==="close") Hub.immersive=false;Hub.command({action:"room3d",verb:verb||"toggle"});return "ok";}
         function launcher():void {Hub.launcherSection="apps";root.show("launcher");}
         function clipboard():void {Hub.targetScreen=Hub.chooseScreen();Hub.toggleClipboard();}
         function controls():void {root.show("controls");}
         function audio():void {Hub.toggleAudio(Hub.chooseScreen());}
         function notifications():void {root.show("notifications");}
+        function unread():int {return Notifier.unread;}
         function clock():void {root.show("clock");}
         function phone():void {Hub.targetScreen=Hub.chooseScreen();Hub.mode("phone");}
         function gaming():void {Hub.mode("console");}
@@ -66,6 +72,8 @@ ShellRoot {
         function media(action:string):string {if(["play-pause","next","previous"].indexOf(action)<0)return "Unknown action";Hub.media(action);return "ok";}
         function volume(value:int):string {Hub.volume(value);return "Volume "+Math.max(0,Math.min(100,value));}
         function toast(text:string):void {Hub.message(text);}
+        function osd(kind:string):void {OsdState.key(kind);}
+        function mediaKey(action:string):void {if(["play-pause","next","previous"].indexOf(action)>=0)OsdState.mediaKey(action);}
         // Floating mode: minimize the focused window, open the snap layouts, and snap to halves or the whole screen.
         function minimize():void {Hub.command({action:"window-minimize",address:Hub.status.activeAddress||""});}
         function snaplayouts():void {snapLayouts.show();}
@@ -173,21 +181,23 @@ ShellRoot {
                 Component {id:phoneStatusContent;PhoneStatus {anchors.fill:parent;output:statusbar.screen;fpsEnabled:root.fpsEnabled;fps:root.fps}}
             }
             Loader {asynchronous:true;active:output.layoutMode!=="console";sourceComponent:Component {Taskbar {target:output.modelData}}}
-            Loader {asynchronous:true;active:output.layoutMode==="desktop"&&Hub.prefs.barStyle==="split";sourceComponent:Component {TopBar {screen:output.modelData}}}
+            Loader {asynchronous:true;active:output.layoutMode==="desktop"&&Hub.prefs.barStyle==="split"&&Hub.prefs.shelfDesign!=="live";sourceComponent:Component {TopBar {screen:output.modelData}}}
             PanelWindow {
                 screen:output.modelData
                 visible:Hub.toast!==""&&Hub.page===""&&!Hub.audioOpen
                 anchors {bottom:true;right:true}
                 margins {bottom:90;right:12}
-                implicitWidth:Math.min(390,output.modelData.width-24);implicitHeight:100
+                implicitWidth:Math.min(390,output.modelData.width-24);implicitHeight:Math.max(64,toastRow.implicitHeight+24)
                 exclusionMode:ExclusionMode.Ignore
                 WlrLayershell.namespace:"opal-toast"
                 color:"transparent"
                 Surface {
-                    anchors.fill:parent;radius:30
-                    RowLayout {anchors {fill:parent;margins:18} spacing:12
-                        Glyph {name:"bell";color:Theme.primary}
-                        MText {text:Hub.toast;Layout.fillWidth:true;font.pixelSize:13;maximumLineCount:4;wrapMode:Text.Wrap}
+                    anchors.fill:parent;radius:Math.min(32,height/2)
+                    kind:"bars";level:3;translucency:Math.max(.86,Hub.prefs.glass)
+                    border.width:Theme.edges&&!Theme.solid("bars") ? 1 : 0;border.color:Theme.glassEdge
+                    RowLayout {id:toastRow;anchors {left:parent.left;right:parent.right;verticalCenter:parent.verticalCenter;leftMargin:22;rightMargin:24} spacing:14
+                        Glyph {name:"bell"}
+                        MText {text:Hub.toast;Layout.fillWidth:true;role:"label";font.pixelSize:14;maximumLineCount:4;wrapMode:Text.Wrap}
                     }
                     MouseArea {anchors.fill:parent;onClicked:{Hub.toast="";Hub.osd="";}}
                 }
@@ -195,21 +205,27 @@ ShellRoot {
         }
     }
     PanelWindow {
-        id:volumeOsd
+        id:osdWindow
         screen:Hub.osdScreen||Hub.chooseScreen()
-        // Desktop bars show volume feedback in the status pill instead.
-        readonly property bool inBar:screen&&Hub.layoutFor(screen.width,screen.height,screen.name)==="desktop"&&(Hub.status.fullscreenMonitors||[]).indexOf(screen.name)<0
-        visible:Hub.osd!==""&&Hub.page===""&&!Hub.audioOpen&&!inBar
+        // Desktop bars show the OSD in the status pill instead. The Live bar shows only volume there, and a hidden bar shows nothing.
+        readonly property bool inBar:screen&&Hub.layoutFor(screen.width,screen.height,screen.name)==="desktop"&&(Hub.status.fullscreenMonitors||[]).indexOf(screen.name)<0&&!Hub.prefs.taskbarAutoHide&&(Hub.prefs.shelfDesign!=="live"||Hub.osdKind==="volume")
+        // The window stays a moment after the OSD ends, so the card can animate out.
+        property bool held:false
+        Connections {target:Hub;function onOsdChanged() {if(Hub.osd!=="")osdWindow.held=true;else osdRelease.restart();}}
+        Timer {id:osdRelease;interval:240;onTriggered:if(Hub.osd==="")osdWindow.held=false}
+        visible:held&&Hub.page===""&&!Hub.audioOpen&&!inBar
         anchors {bottom:true}
-        margins.bottom:100
-        implicitWidth:Math.min(340,screen ? screen.width-24 : 340)
-        implicitHeight:112
+        margins.bottom:84
+        // The window has room for the shadow. Only the card takes input.
+        implicitWidth:Math.min(376,screen ? screen.width : 376)
+        implicitHeight:96
+        mask:Region {item:osdLoader.item}
         exclusionMode:ExclusionMode.Ignore
         WlrLayershell.layer:WlrLayer.Overlay
         WlrLayershell.namespace:"opal-volume-osd"
         WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
         color:"transparent"
-        Loader {anchors.fill:parent;asynchronous:true;active:Hub.osd!=="";sourceComponent:Component {VolumeOsd {}}}
+        Loader {id:osdLoader;anchors {horizontalCenter:parent.horizontalCenter;verticalCenter:parent.verticalCenter} width:item ? Math.min(item.implicitWidth,osdWindow.width-32) : 0;height:64;asynchronous:true;active:osdWindow.held;sourceComponent:Component {OsdCard {}}}
     }
     // Apps' Open and Save dialogs, drawn by Opal. Full screen on phones and tablets, a large sheet on desktops.
     LazyLoader {
@@ -412,9 +428,9 @@ ShellRoot {
             readonly property bool game:overlay.layoutMode==="console"
             readonly property bool launcher:overlay.pg==="launcher"
             readonly property bool full:phone||game&&(launcher||overlay.pg==="settings"||overlay.pg==="windows")
-            width:full ? overlay.width : Math.min(overlay.width-36,overlay.searchPanel ? 640 : overlay.desktopStart ? 760 : overlay.pg==="settings"||overlay.pg==="android" ? 1120 : launcher ? 960 : overlay.pg==="windows" ? 1100 : overlay.pg==="convergence"||overlay.pg==="wallpaper" ? 800 : overlay.pg==="welcome" ? 660 : 490)
+            width:full ? overlay.width : Math.min(overlay.width-36,overlay.searchPanel ? 640 : overlay.desktopStart ? 740 : overlay.pg==="settings"||overlay.pg==="android" ? 1120 : launcher ? 960 : overlay.pg==="windows" ? 1100 : overlay.pg==="convergence"||overlay.pg==="wallpaper" ? 800 : overlay.pg==="welcome" ? 660 : 490)
             readonly property real contentFit:overlayContent.item&&overlayContent.item.fitHeight!==undefined ? overlayContent.item.fitHeight : 0
-            height:full ? overlay.height : Math.min(overlay.height-88,overlay.desktopStart ? 620 : launcher ? 740 : overlay.pg==="settings"||overlay.pg==="android" ? 780 : overlay.pg==="clipboard" ? 650 : contentFit>0 ? contentFit : 860)
+            height:full ? overlay.height : Math.min(overlay.height-88,overlay.desktopStart ? 560 : launcher ? 740 : overlay.pg==="settings"||overlay.pg==="android" ? 780 : overlay.pg==="clipboard" ? 650 : contentFit>0 ? contentFit : 860)
             Behavior on height {enabled:overlay.visible;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
             x:full ? 0 : overlay.searchPanel ? 18+54 : overlay.desktopStart ? 18 : launcher||overlay.pg==="settings"||overlay.pg==="android"||overlay.pg==="welcome"||overlay.pg==="convergence"||overlay.pg==="wallpaper" ? (overlay.width-width)/2 : overlay.width-width-12
             y:full ? 0 : overlay.desktopStart||overlay.searchPanel ? overlay.height-height-72 : launcher||overlay.pg==="settings"||overlay.pg==="android"||overlay.pg==="welcome" ? Math.max(60,(overlay.height-height)/2) : 62

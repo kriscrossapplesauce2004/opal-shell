@@ -23,17 +23,31 @@ Item {
     readonly property bool wideLayout: contentW >= 980
 
     // Library entries. Minecraft instances group into one cover.
-    function entry(g) { return {id: g.id, title: g.title, source: g.source, cover: g.cover || "", hero: g.hero || "", header: g.header || "", logo: g.logo || "", icon: g.icon || "", lastPlayed: g.lastPlayed || 0, data: g}; }
+    function entry(g) { return {kind: "game", id: g.id, title: g.title, source: g.source, cover: g.cover || "", hero: g.hero || "", header: g.header || "", logo: g.logo || "", icon: g.icon || "", lastPlayed: g.lastPlayed || 0, data: g}; }
     readonly property var games: Hub.games.map(entry)
     readonly property var minecraft: games.filter(e => e.source === "Minecraft")
-    readonly property var group: minecraft.length > 1 ? {id: "group:minecraft", title: "Minecraft", source: "Minecraft", group: true, count: minecraft.length, cover: "", hero: "", header: "", logo: "", lastPlayed: Math.max.apply(null, minecraft.map(m => m.lastPlayed))} : null
-    function running(e) { return !!e && (e.group ? minecraft.some(m => Hub.gameRunning(m.data)) : !!e.data && Hub.gameRunning(e.data)); }
+    // The newest Minecraft screenshot is the group's art.
+    readonly property string groupArt: {
+        const shots = (GameState.widgets.instances || []).reduce((all, i) => all.concat(i.shots || []), []).sort((a, b) => b.time - a.time);
+        return shots.length ? "file://" + shots[0].path : "";
+    }
+    readonly property var group: minecraft.length > 1 ? {kind: "game", id: "group:minecraft", title: "Minecraft", source: "Minecraft", group: true, count: minecraft.length, cover: groupArt, hero: groupArt, header: "", logo: "", icon: "", lastPlayed: Math.max.apply(null, minecraft.map(m => m.lastPlayed))} : null
+    function running(e) { return !!e && (e.group ? minecraft.some(m => Hub.gameRunning(m.data)) : e.kind !== "app" && !!e.data && Hub.gameRunning(e.data)); }
     readonly property var recent: {
         const list = games.filter(e => !(group && e.source === "Minecraft")).concat(group ? [group] : []);
         const live = list.filter(e => running(e));
         return live.concat(list.filter(e => e.lastPlayed > 0 && live.indexOf(e) < 0).sort((a, b) => b.lastPlayed - a.lastPlayed)).slice(0, 16);
     }
-    readonly property var pinnedEntries: (Hub.prefs.gamePins || []).map(id => games.find(e => e.id === id)).filter(e => !!e)
+    readonly property var pinnedEntries: {
+        const list = [], pins = Hub.prefs.gamePins || [];
+        pins.forEach(id => {
+            const isGroup = group && (id === group.id || /^prism:/.test(id));
+            const e = isGroup ? group : games.find(g => g.id === id);
+            if (e && list.indexOf(e) < 0) list.push(e);
+        });
+        return list;
+    }
+    function isPinned(e) { return !!e && pinnedEntries.some(p => p.id === e.id) || !!e && (Hub.prefs.gamePins || []).indexOf(e.id) >= 0; }
     readonly property var continueEntry: recent.find(e => !e.group) || null
     readonly property var featured: focusEntry && !focusEntry.group ? focusEntry : continueEntry
     readonly property var widgetKinds: (Hub.prefs.consoleWidgets || ["updates", "devices", "music", "storage", "captures", "next"]).filter(k => k !== "playtime" && (Hub.aiEnabled || k !== "claude"))
@@ -55,14 +69,55 @@ Item {
         if (continueEntry && e.id === continueEntry.id) return "CONTINUE";
         return e.lastPlayed ? "PLAYED " + ago(e.lastPlayed).toUpperCase() : "NOT PLAYED HERE YET";
     }
-    function play(e) {
+    // Plays a title: the running window, the chosen instance, or the instance played last.
+    function play(e, instance) {
         if (!e) return;
-        if (e.group) { sheet = "minecraft"; return; }
+        if (e.kind === "app") { const windows = Hub.windows.filter(w => Hub.appForWindow(w) === e.data); if (windows.length) Compositor.focusApp(windows[0]); else Hub.launch(e.data); return; }
+        if (e.group) {
+            const live = minecraft.find(m => Hub.gameRunning(m.data));
+            if (live && !instance) { Compositor.focusApp(Hub.gameWindows(live.data)[0]); return; }
+            const first = instance || (GameState.widgets.instances || [])[0];
+            if (first) Hub.launchGame({id: first.id});
+            return;
+        }
         const open = Hub.gameWindows(e.data);
         if (open.length) Compositor.focusApp(open[0]);
         else Hub.launchGame(e.data);
     }
-    function pin(e) { if (e && e.data) Hub.pinGame(e.data); }
+    function pin(e) {
+        if (!e) return;
+        if (e.group) {
+            const pins = Hub.prefs.gamePins || [], was = pins.some(id => id === e.id || /^prism:/.test(id));
+            const rest = pins.filter(id => id !== e.id && !/^prism:/.test(id));
+            Hub.set("gamePins", was ? rest : [e.id].concat(rest));
+        } else if (e.kind === "app") Hub.pin(e.data);
+        else if (e.data) Hub.pinGame(e.data);
+    }
+    // A cover opens the game page. The cover item grows into the art.
+    property var pageEntry: null
+    property Item pageCover: null
+    function openGame(e, coverItem) {
+        if (!e) return;
+        pageEntry = e; pageCover = coverItem || null; detailOpen = true;
+        if (!e.group && e.kind !== "app") GameState.loadDetail(e.id); else GameState.detail = {};
+        gamePage.show(coverItem ? rectOf(coverItem) : null);
+    }
+    function closeGame() {
+        if (page === "library") library.selectEntry(pageEntry);
+        const target = page === "library" ? library.coverFor(pageEntry) : pageCover;
+        gamePage.hide(target ? rectOf(target) : null);
+        // The page underneath takes the controller after this press ends, so one press never acts twice.
+        refocus.restart();
+    }
+    function rectOf(item) { const p = item.mapToItem(home, 0, 0); return Qt.rect(p.x, p.y, item.width, item.height); }
+    Timer {
+        id: refocus; interval: 0
+        onTriggered: {
+            home.detailOpen = false;
+            if (!ControllerNav.usingController || home.page === "library") return;
+            if (home.pageCover) padFocus.focusOn(home.pageCover); else padFocus.selectSoon();
+        }
+    }
     function openPage(p) { page = p; sheet = ""; if (p === "home") flick.contentY = 0; }
     function cyclePage(delta) {
         const pages = ["home", "library", "pinned", "captures", "search"];
@@ -77,7 +132,7 @@ Item {
         library.selection = 0;
     }
 
-    onFeaturedChanged: detailLoad.restart()
+    onFeaturedChanged: if (!detailOpen) detailLoad.restart()
     // A sheet takes the controller focus with it, and gives it back when it closes.
     onSheetChanged: if (ControllerNav.usingController) padFocus.selectSoon()
     onPageChanged: if (ControllerNav.usingController && page !== "library") padFocus.selectSoon()
@@ -89,7 +144,7 @@ Item {
 
     focus: true
     Keys.onPressed: e => {
-        if (home.page === "library") return;
+        if (home.page === "library" && library.searching && !home.detailOpen) { if (library.typeKey(e)) e.accepted = true; else if (ControllerNav.fromKeyboard(e)) e.accepted = true; return; }
         if (e.key === Qt.Key_F3) { home.railPick("search"); e.accepted = true; }
         else if (ControllerNav.fromKeyboard(e)) e.accepted = true;
     }
@@ -99,8 +154,9 @@ Item {
     RoundedImage {
         id: wash
         width: parent.width; height: Math.min(parent.height * .66, 560); radius: 0
-        source: home.featured ? home.featured.hero || home.featured.cover || "" : ""; decodeSize: Qt.size(1920, 620)
-        opacity: home.page === "home" ? .42 * Math.max(0, 1 - flick.contentY / 420) : 0
+        readonly property var art: home.page === "library" ? library.spot : home.featured
+        source: art ? art.hero || art.cover || "" : ""; decodeSize: Qt.size(1920, 620)
+        opacity: home.page === "home" ? .42 * Math.max(0, 1 - flick.contentY / 420) : home.page === "library" ? .34 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.motion(Theme.durShort) } }
     }
     Rectangle {
@@ -152,7 +208,7 @@ Item {
         // Title row. Scrolled, the featured card shrinks into a chip beside the title.
         Row {
             x: home.contentX; y: 26; spacing: 18
-            MText { text: home.page === "captures" ? "Captures" : "Home"; role: "displayS"; anchors.verticalCenter: parent.verticalCenter; visible: home.page !== "library" }
+            MText { text: home.page === "captures" ? "Captures" : home.page !== "library" ? "Home" : library.searching ? "Search" : library.category === "Pinned" ? "Pinned" : "Library"; role: "displayS"; anchors.verticalCenter: parent.verticalCenter }
             Rectangle {
                 visible: home.page === "home" && home.collapsed && !!home.featured
                 anchors.verticalCenter: parent.verticalCenter
@@ -165,7 +221,7 @@ Item {
                 }
             }
         }
-        StatusIsland { anchors.right: parent.right; anchors.rightMargin: 40; y: 30; visible: home.page !== "library" }
+        StatusIsland { anchors.right: parent.right; anchors.rightMargin: 40; y: 30 }
 
         // Home page.
         Flickable {
@@ -185,6 +241,7 @@ Item {
                         id: feature
                         width: home.wideLayout ? parent.width - 392 : parent.width; height: parent.height
                         RoundedImage { anchors.fill: parent; radius: 28; source: home.featured ? home.featured.hero || home.featured.header || "" : ""; decodeSize: Qt.size(1432, 616) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; property bool controllerSkip: true; onClicked: home.openGame(home.featured, null) }
                         Rectangle {
                             anchors.fill: parent; radius: 28
                             color: home.featured && (home.featured.hero || home.featured.header) ? "transparent" : Theme.primaryContainer
@@ -197,14 +254,9 @@ Item {
                             MText { text: home.kickerFor(home.featured); role: "labelS"; font.letterSpacing: 1.6; font.weight: Font.Bold; color: Theme.primary }
                             Item {
                                 width: Math.min(340, parent.width); height: 96
-                                Image {
-                                    id: logo
-                                    anchors.fill: parent; source: home.featured ? home.featured.logo : ""
-                                    fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignBottom
-                                    sourceSize.width: 680; asynchronous: true; smooth: true; mipmap: true
-                                }
+                                GameLogo { id: logo; anchors.fill: parent; source: home.featured ? home.featured.logo : ""; visible: ready }
                                 MText {
-                                    visible: logo.status !== Image.Ready; anchors.bottom: parent.bottom; width: parent.width
+                                    visible: !logo.ready; anchors.bottom: parent.bottom; width: parent.width
                                     text: home.featured ? home.featured.title : "Nothing played yet"; role: "displayS"; color: "#ffffff"; wrapMode: Text.Wrap; maximumLineCount: 2
                                 }
                             }
@@ -235,7 +287,7 @@ Item {
                                 visible: !!home.featured
                                 MButton { text: home.running(home.featured) ? "Resume" : "Play"; icon: "play_arrow"; filled: true; onClicked: home.play(home.featured) }
                                 MButton { text: home.featured ? GameState.profileLabel(home.featured.id) : ""; icon: "tune"; tonal: true; onClicked: home.sheet = "profile" }
-                                MButton { icon: "info"; tooltip: "Details"; tonal: true; onClicked: { home.detailOpen = true; GameState.loadDetail(home.featured.id); } }
+                                MButton { icon: "info"; tooltip: "Game page"; tonal: true; onClicked: home.openGame(home.featured, null) }
                             }
                         }
                     }
@@ -264,7 +316,7 @@ Item {
                             height: 176; entry: modelData; running: home.running(modelData)
                             kicker: modelData.lastPlayed ? "Played " + home.ago(modelData.lastPlayed) : ""
                             onControllerFocusedChanged: if (controllerFocused) home.focusEntry = modelData
-                            onActivated: home.play(modelData)
+                            onActivated: home.openGame(modelData, this)
                             onAlternate: home.pin(modelData)
                         }
                     }
@@ -304,7 +356,7 @@ Item {
                             required property var modelData
                             height: 183; portraitWidth: 122; wideWidth: 388; entry: modelData; running: home.running(modelData)
                             onControllerFocusedChanged: if (controllerFocused) home.focusEntry = modelData
-                            onActivated: home.play(modelData)
+                            onActivated: home.openGame(modelData, this)
                             onAlternate: home.pin(modelData)
                         }
                     }
@@ -321,7 +373,7 @@ Item {
                             Rectangle {
                                 width: 44; height: 44; radius: 22; color: Theme.tertiaryContainer
                                 Glyph { anchors.centerIn: parent; name: "deployed_code"; font.pixelSize: 24; color: Theme.onTertiaryContainer }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: home.sheet = "minecraft" }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: home.openGame(home.group, null) }
                             }
                             Repeater {
                                 model: (GameState.widgets.instances || []).slice(0, 6)
@@ -365,10 +417,14 @@ Item {
     ConsoleLibrary {
         id: library
         visible: home.page === "library"
-        x: home.contentX - 40; width: parent.width - x; height: parent.height
-        embedded: true
+        x: home.contentX; y: 88; width: home.contentW; height: parent.height - y
+        group: home.group
+        pins: home.pinnedEntries
         onLeave: home.openPage("home")
+        onOpenEntry: (e, coverItem) => home.openGame(e, coverItem)
+        onPinEntry: e => home.pin(e)
     }
+    property alias libraryPage: library
     QtObject { id: libraryClaim; property int priority: 5 }
     readonly property bool libraryActive: shown && page === "library" && !detailOpen
     onLibraryActiveChanged: { if (libraryActive) ControllerNav.claim(libraryClaim); else ControllerNav.release(libraryClaim); }
@@ -377,7 +433,9 @@ Item {
         target: ControllerNav
         function onKey(name) {
             if (ControllerNav.top !== libraryClaim) return;
-            if (name === "previousTab" && !library.searching && library.category === library.tabs[0]) { home.cyclePage(-1); return; }
+            // LB and RB leave the filters at each end and go on through the rail.
+            if (name === "previousTab" && !library.searching && (library.category === "Pinned" || library.category === library.tabs[0])) { home.cyclePage(-1); return; }
+            if (name === "nextTab" && !library.searching && (library.category === "Pinned" || library.category === library.tabs[library.tabs.length - 1])) { home.cyclePage(1); return; }
             library.navigate(name);
         }
     }
@@ -405,12 +463,13 @@ Item {
             Loader {
                 id: sheetLoader
                 width: parent.width
-                sourceComponent: home.sheet === "storage" ? storageSheet : home.sheet === "minecraft" ? minecraftSheet : home.sheet === "profile" ? profileSheet : home.sheet === "edit" ? editSheet : null
+                sourceComponent: home.sheet === "storage" ? storageSheet : home.sheet === "profile" ? profileSheet : home.sheet === "edit" ? editSheet : null
             }
         }
     }
     function openSheet(kind) {
-        if (kind === "storage" || kind === "minecraft" || kind === "edit") sheet = kind;
+        if (kind === "storage" || kind === "edit") sheet = kind;
+        else if (kind === "minecraft") openGame(group, null);
         else if (kind === "captures") openPage("captures");
         else if (kind === "updates") Hub.command({action: "steam-downloads"});
         else if (kind === "devices") Hub.settings("bluetooth");
@@ -527,67 +586,11 @@ Item {
         }
     }
     Component {
-        id: minecraftSheet
-        Column {
-            readonly property var list: GameState.widgets.instances || []
-            spacing: 10
-            SheetTitle { g: "deployed_code"; t: "Minecraft"; tint: Theme.tertiaryContainer; ink: Theme.onTertiaryContainer
-                d: "Prism Launcher · " + parent.list.length + " instances · " + home.minutesText(Math.round(parent.list.reduce((s, i) => s + i.seconds, 0) / 60)) }
-            Repeater {
-                model: parent.list
-                Rectangle {
-                    id: inst
-                    required property var modelData
-                    required property int index
-                    width: parent.width; height: 76; radius: 24; color: Theme.level(3)
-                    Rectangle { x: 12; y: 12; width: 52; height: 52; radius: 16; color: [Theme.tertiaryContainer, Theme.primaryContainer, Theme.secondaryContainer][inst.index % 3]
-                        Glyph { anchors.centerIn: parent; name: "deployed_code"; font.pixelSize: 26 } }
-                    Column {
-                        x: 80; anchors.verticalCenter: parent.verticalCenter; spacing: 4; width: parent.width - 300
-                        MText { width: parent.width; text: inst.modelData.title; role: "title" }
-                        MText { width: parent.width; text: [inst.modelData.version ? "Minecraft " + inst.modelData.version : "", inst.modelData.loader, inst.modelData.mods + " mods", home.minutesText(Math.round(inst.modelData.seconds / 60)), inst.modelData.lastPlayed ? "last " + home.ago(inst.modelData.lastPlayed) : ""].filter(x => x).join("  ·  "); role: "labelS"; color: Theme.subtext }
-                    }
-                    Row {
-                        anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                        MButton { icon: "folder_open"; tooltip: "Mods folder"; tonal: true; onClicked: Hub.command({action: "open-path", path: inst.modelData.modsPath}) }
-                        MButton { text: "Play"; icon: "play_arrow"; filled: inst.index === 0; tonal: inst.index !== 0; onClicked: { home.sheet = ""; Hub.launchGame({id: inst.modelData.id}); } }
-                    }
-                }
-            }
-        }
-    }
-    Component {
         id: profileSheet
         Column {
-            readonly property var f: home.featured
-            readonly property var own: f ? GameState.ownProfile(f.id) : null
-            readonly property var p: f ? GameState.profileFor(f.id) : ({})
             spacing: 16
-            SheetTitle { g: "tune"; t: "Performance profile"; d: parent.f ? parent.f.title + " · applied when it starts, undone when it quits" : "" }
-            ChoiceGroup {
-                width: parent.width; icon: "speed"; title: "Profile"; detail: parent.own ? "Only for this game" : "Uses the next-game setting"
-                options: [{id: "next", name: "Next-game setting"}, {id: "saver", name: "Saver · 40", icon: "eco"}, {id: "balanced", name: "Balanced · 60", icon: "balance"}, {id: "max", name: "Max", icon: "rocket_launch"}, {id: "custom", name: "Custom", icon: "tune"}]
-                current: parent.own ? parent.own.preset : "next"
-                onPicked: id => {
-                    if (!home.featured) return;
-                    if (id === "next") GameState.setOwnProfile(home.featured.id, null);
-                    else if (id === "custom") GameState.setOwnProfile(home.featured.id, Object.assign({preset: "custom", power: "balanced", fpsLimit: 60}, parent.own && parent.own.preset === "custom" ? parent.own : {}));
-                    else GameState.setOwnProfile(home.featured.id, {preset: id});
-                }
-            }
-            ChoiceGroup {
-                visible: !!parent.own && parent.own.preset === "custom"; width: parent.width; icon: "speed"; title: "Frame limit"; detail: Compositor.gamescope ? "gamescope" : "MangoHud"
-                options: [0, 30, 40, 45, 60, 72, 90, 120, 144].map(v => ({id: v, name: v ? String(v) : "Off"}))
-                current: parent.own ? parent.own.fpsLimit || 0 : 0
-                onPicked: id => GameState.setOwnProfile(home.featured.id, Object.assign({}, GameState.ownProfile(home.featured.id), {fpsLimit: id}))
-            }
-            ChoiceGroup {
-                visible: !!parent.own && parent.own.preset === "custom"; width: parent.width; icon: "bolt"; title: "Power profile"; detail: "powerprofilesctl"
-                options: [{id: "power-saver", name: "Saver", icon: "eco"}, {id: "balanced", name: "Balanced", icon: "balance"}, {id: "performance", name: "Performance", icon: "rocket_launch"}]
-                current: parent.own ? parent.own.power || "balanced" : "balanced"
-                onPicked: id => GameState.setOwnProfile(home.featured.id, Object.assign({}, GameState.ownProfile(home.featured.id), {power: id}))
-            }
-            MText { width: parent.width; wrapMode: Text.Wrap; text: "Now: " + (parent.p.name || "") + " · " + (parent.p.fpsLimit ? parent.p.fpsLimit + " FPS" : "no frame limit"); role: "label"; color: Theme.subtext }
+            SheetTitle { g: "tune"; t: "Performance profile"; d: home.featured ? home.featured.title : "" }
+            ProfileChoices { width: parent.width; gameId: home.featured ? home.featured.id : "" }
         }
     }
     Component {
@@ -628,17 +631,24 @@ Item {
         }
     }
 
-    GameDetail {
+    GamePage {
+        id: gamePage
         anchors.fill: parent
-        entry: home.featured && !home.featured.group ? home.featured : null
-        open: home.detailOpen && !!home.featured && !home.featured.group
-        running: home.running(home.featured)
-        pinned: !!home.featured && (Hub.prefs.gamePins || []).indexOf(home.featured.id) >= 0
-        onDismissed: home.detailOpen = false
-        onPlay: { home.detailOpen = false; home.play(home.featured); }
-        onPin: home.pin(home.featured)
-        onQuit: { Hub.gameWindows(home.featured.data).forEach(w => Compositor.closeApp(w)); home.detailOpen = false; }
-        onUninstall: { Hub.command({action: "game-uninstall", id: home.featured.id}); home.detailOpen = false; }
+        entry: home.pageEntry
+        shown: home.shown
+        origin: home.page === "library" ? (library.searching ? "Search" : library.category === "Pinned" ? "Pinned" : "Library") : home.page === "captures" ? "Captures" : "Home"
+        running: home.running(home.pageEntry) || (!!home.pageEntry && home.pageEntry.kind === "app" && Hub.windows.some(w => Hub.appForWindow(w) === home.pageEntry.data))
+        pinned: home.isPinned(home.pageEntry)
+        onDismissed: home.closeGame()
+        onPlay: instance => home.play(home.pageEntry, instance)
+        onPin: home.pin(home.pageEntry)
+        onQuit: {
+            const e = home.pageEntry;
+            if (e.group) home.minecraft.forEach(m => Hub.gameWindows(m.data).forEach(w => Compositor.closeApp(w)));
+            else if (e.kind === "app") Hub.windows.filter(w => Hub.appForWindow(w) === e.data).forEach(w => Compositor.closeApp(w));
+            else Hub.gameWindows(e.data).forEach(w => Compositor.closeApp(w));
+        }
+        onUninstall: Hub.command({action: "game-uninstall", id: home.pageEntry.id})
     }
 
     ControllerFocus {

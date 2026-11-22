@@ -72,7 +72,89 @@ def windows(actions=None):
     actions = actions or hypr_actions.HyprActions()
     try: clients = actions.clients()
     except (OSError, ValueError, subprocess.SubprocessError) as error: raise RuntimeError('Hyprland is not available: %s' % error)
-    return [{'address': c.get('address', ''), 'app': c.get('class', ''), 'title': c.get('title', ''), 'workspace': (c.get('workspace') or {}).get('id', 0)} for c in clients]
+    return [{
+        'address': c.get('address', ''),
+        'app': c.get('class', ''),
+        'title': c.get('title', ''),
+        'workspace': (c.get('workspace') or {}).get('id', 0),
+        'floating': bool(c.get('floating')),
+        'fullscreen': int(c.get('fullscreen') or 0),
+        'pinned': bool(c.get('pinned')),
+        'focused': c.get('focusHistoryID') == 0,
+        'at': c.get('at') or [0, 0],
+        'size': c.get('size') or [0, 0],
+    } for c in clients]
+
+def list_apps(query='', dirs=None):
+    """List installed desktop apps, optionally filtered by query."""
+    apps = installed_apps(dirs)
+    needle = str(query or '').strip().casefold()
+    if needle:
+        apps = [a for a in apps if needle in a['name'].casefold() or needle in a['id'].casefold() or needle in a.get('generic', '').casefold()]
+    return [{'id': a['id'].removesuffix('.desktop'), 'name': a['name'], 'generic': a.get('generic', '')} for a in apps[:80]]
+
+def window_action(window, action, x=None, y=None, width=None, height=None, actions=None):
+    """Perform a rich window action (fullscreen, maximize, float, tile, pin, center, resize, move)."""
+    actions = actions or hypr_actions.HyprActions()
+    target = resolve_window(window, windows(actions)) if window else next((w for w in windows(actions) if w.get('focused')), None)
+    if not target:
+        raise ValueError('No matching or focused window')
+    addr = target['address']
+    act = str(action or '').strip().lower()
+    if act == 'fullscreen':
+        actions.focus(addr); actions.fullscreen(addr, 0 if target.get('fullscreen') else 2)
+    elif act == 'maximize':
+        actions.focus(addr); actions.fullscreen(addr, 0 if target.get('fullscreen') else 1)
+    elif act == 'float':
+        actions.set_floating(addr, True)
+    elif act == 'tile':
+        actions.set_floating(addr, False)
+    elif act == 'pin':
+        actions.dispatch('pin', 'address:' + addr)
+    elif act == 'center':
+        actions.set_floating(addr, True); actions.focus(addr); actions.dispatch('centerwindow')
+    elif act == 'resize' and width and height:
+        actions.set_floating(addr, True)
+        at = target.get('at') or [100, 100]
+        actions.geometry(addr, int(at[0]), int(at[1]), int(width), int(height))
+    elif act == 'move' and x is not None and y is not None:
+        actions.set_floating(addr, True)
+        sz = target.get('size') or [800, 600]
+        actions.geometry(addr, int(x), int(y), int(sz[0]), int(sz[1]))
+    else:
+        raise ValueError('Unsupported window action: %s' % action)
+    return '%s on %s "%s"' % (act, target['app'], target['title'])
+
+def room3d(action='status', target='', on=True, level=0, which='blue', run=subprocess.run):
+    """Control or inspect the local Opal 3D room plugin in Hyprland."""
+    act = str(action or 'status').strip().lower()
+    if act in ('open', 'close', 'toggle', 'leave'):
+        fn = 'close' if act == 'leave' else act
+        res = run(['hyprctl', 'eval', 'if hl.plugin and hl.plugin.hypr3d then return tostring(hl.plugin.hypr3d.%s()) else return "hypr3d plugin not loaded" end' % fn], capture_output=True, text=True, timeout=5)
+        return (res.stdout or res.stderr or 'ok').strip()
+    if act == 'status':
+        code = (
+            'if not (hl.plugin and hl.plugin.hypr3d) then return "unloaded" end '
+            'local open = hl.plugin.hypr3d.is_open and hl.plugin.hypr3d.is_open() or false '
+            'local pos = hl.plugin.hypr3d.player_pos and hl.plugin.hypr3d.player_pos() or nil '
+            'if pos then return string.format("open=%s x=%.2f y=%.2f z=%.2f", tostring(open), pos[1] or 0, pos[2] or 0, pos[3] or 0) end '
+            'return "open=" .. tostring(open)'
+        )
+        res = run(['hyprctl', 'eval', code], capture_output=True, text=True, timeout=5)
+        return (res.stdout or res.stderr or 'unknown').strip()
+    if act == 'teleport' and target:
+        safe = re.sub(r'[^A-Za-z0-9 _.,-]', '', str(target))[:64]
+        res = run(['hyprctl', 'eval', 'if opal3d and opal3d.teleport then opal3d.teleport("%s") return "teleported" end return "opal3d lua not loaded"' % safe], capture_output=True, text=True, timeout=5)
+        return (res.stdout or res.stderr or 'ok').strip()
+    if act == 'invite_link':
+        runtime = pathlib.Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+        links = sorted(runtime.glob('hypr3d-*.link'), key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in links:
+            txt = p.read_text(errors='replace').strip()
+            if txt.startswith('opal3d://'):
+                return txt
+        return 'No active local opal3d:// invite link found'
+    raise ValueError('Unknown room3d action "%s"' % action)
 
 def resolve_window(query, items):
     """Find one window by address or by part of its app name or title."""

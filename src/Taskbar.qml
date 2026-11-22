@@ -13,6 +13,7 @@ PanelWindow {
     readonly property bool phone:layoutMode==="phone"
     readonly property bool autoHide:!phone&&!!Hub.prefs.taskbarAutoHide
     readonly property bool consoleMode:layoutMode==="console"
+    readonly property bool liveBar:Hub.prefs.shelfDesign==="live"
     readonly property bool fullscreen:!!target&&(Hub.status.fullscreenMonitors||[]).indexOf(target.name)>=0
     // On a tablet the app dock is part of the navigation bar, which is then taller.
     readonly property bool tablet:phone&&!!target&&PhoneState.isTablet(target)&&Hub.prefs.tabletDock!==false
@@ -30,8 +31,8 @@ PanelWindow {
         hideTimer.stop();
     }
     anchors {bottom:true;left:true;right:true}
-    visible:!consoleMode&&!fullscreen
-    implicitHeight:phone ? (tablet ? PhoneState.tabletNavHeight : PhoneState.navHeight) : Hub.prefs.barStyle==="edge" ? 52 : 64
+    visible:!consoleMode&&!fullscreen&&!Hub.immersive
+    implicitHeight:phone ? (tablet ? PhoneState.tabletNavHeight : PhoneState.navHeight) : liveBar ? 56 : Hub.prefs.barStyle==="edge" ? 52 : 64
     exclusiveZone:(autoHide||consoleMode||fullscreen) ? 0 : implicitHeight
     color:"transparent"
     WlrLayershell.namespace:"opal-shelf"
@@ -58,10 +59,18 @@ PanelWindow {
         Behavior on y {NumberAnimation {duration:Theme.motion(140);easing.type:Easing.OutCubic}}
         HoverHandler {id:bodyHover;onHoveredChanged:{if(hovered){hideTimer.stop();bar.revealed=true;}else hideTimer.restart();}}
         Behavior on color {ColorAnimation {duration:Theme.motion(Theme.durShort)}}
-        Loader {id:desktopLoader;anchors.fill:parent;asynchronous:true;active:!bar.phone;sourceComponent:desktopContent}
+        Loader {id:desktopLoader;anchors.fill:parent;asynchronous:true;active:!bar.phone;sourceComponent:bar.liveBar ? liveContent : desktopContent}
         Loader {anchors.fill:parent;asynchronous:true;active:bar.phone;sourceComponent:phoneContent}
     }
     Component {id:desktopContent;DesktopShelf {
+        output:bar.screen;panel:bar;panelHeight:bar.height
+        Component.onCompleted:bar.activeStrip=strip
+        Component.onDestruction:bar.activeStrip=null
+        onEngaged:{hideTimer.stop();bar.revealed=true;}
+        onReleased:hideTimer.restart()
+        onContextRequested:(item,x,y)=>bar.openContextAt(item,x,y,undefined,true,"Applications","apps")
+    }}
+    Component {id:liveContent;LiveShelf {
         output:bar.screen;panel:bar;panelHeight:bar.height
         Component.onCompleted:bar.activeStrip=strip
         Component.onDestruction:bar.activeStrip=null

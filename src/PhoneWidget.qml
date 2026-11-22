@@ -33,8 +33,8 @@ Item {
                 id: glanceColumn; x: 6; y: 8; width: parent.width - 12; spacing: 2
                 MText {
                     text: Qt.formatDateTime(Hub.now, "HH:mm")
-                    font.pixelSize: Math.min(96, parent.width * .21); font.weight: Font.Black
-                    font.variableAxes: ({"wdth": 125, "ROND": 100}); font.features: {"tnum": 1}
+                    font.pixelSize: Math.min(96, parent.width * .21); font.weight: Font.Bold
+                    font.variableAxes: ({"wdth": 100, "ROND": 0}); font.features: {"tnum": 1}
                     color: Theme.primary
                 }
                 MText { text: Qt.formatDateTime(Hub.now, "dddd d MMMM"); role: "title" }

@@ -1118,7 +1118,7 @@
       "sync_loader": 0,
       "dynamic_repeater": 0
     },
-    "src/VolumeOsd.qml": {
+    "src/OsdCard.qml": {
       "canvas": 0,
       "sync_loader": 0,
       "dynamic_repeater": 0
@@ -1225,6 +1225,12 @@
       "rule": "canvas",
       "max": 1,
       "reason": "Paint tool: the markup brush needs a CPU canvas."
+    },
+    {
+      "file": "src/GamePage.qml",
+      "rule": "dynamic_repeater",
+      "max": 9,
+      "reason": "Short lists of local facts. They rebuild only when the data changes, because GameState drops refreshes with the same data."
     }
   ]
 }

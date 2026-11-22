@@ -98,6 +98,11 @@ def new_state():
     return {'urgent': [], 'special': {}, 'minimized': []}
 
 
+def _main_keyboard(devices):
+    """Return the keyboard Hyprland calls main, or an empty dict when there is none."""
+    return next((k for k in devices.get('keyboards', []) if k.get('main')), {})
+
+
 def _handle_event(event, payload, patch, query, state=None):
     state = state if state is not None else new_state()
     if _handle_state_event(event, payload, patch, state) and event != 'closewindow':
@@ -111,6 +116,12 @@ def _handle_event(event, payload, patch, query, state=None):
     elif event == 'focusedmon':
         # This event has no workspace number on older Hyprland releases.
         patch({'workspace': query('activeworkspace')['id'], 'activeMonitor': payload.split(',', 1)[0]})
+    elif event == 'activelayout':
+        # The payload is "keyboard,layout name". The layout name can hold a comma.
+        # Every keyboard reports here, and tools that type for you can bring odd layouts, so only the main one counts.
+        keyboard, _, layout = payload.partition(',')
+        if layout and _main_keyboard(query('devices')).get('name', keyboard) == keyboard:
+            patch({'keyboardLayout': layout})
     elif event == 'activewindow':
         patch({'title': payload.partition(',')[2] or 'Your desktop'})
     elif event == 'activewindowv2':
@@ -190,7 +201,8 @@ def listen(emit):
             focused = query('activewindow')
             workspace = query('activeworkspace')
             data.update(hypr=True, workspace=workspace['id'], activeMonitor=workspace.get('monitor', ''),
-                        title=focused.get('title', 'Your desktop'), activeAddress=focused.get('address', ''))
+                        title=focused.get('title', 'Your desktop'), activeAddress=focused.get('address', ''),
+                        keyboardLayout=_main_keyboard(query('devices')).get('active_keymap', ''))
         patch(data)
 
     while True:

@@ -25,7 +25,7 @@ Item {
     readonly property real rightWidth:rightGroup.width
     readonly property real islandHeight:style==="edge" ? 40 : 44
     readonly property bool startOpen:Hub.page==="launcher"&&Hub.targetScreen===output
-    // In-bar volume feedback replaces the separate volume popup. Workspaces have their own pill.
+    // In-bar OSD feedback replaces the separate popup. Workspaces have their own pill.
     readonly property bool osdHere:Hub.osd!==""&&(!Hub.osdScreen||Hub.osdScreen===output)
     function show(page) {Hub.targetScreen=output;Hub.toggle(page);}
     function apps() {Hub.targetScreen=output;Hub.openStart(false);}
@@ -173,7 +173,7 @@ Item {
         // Notifications: a new one grows the pill for a moment; a click pops the notification card up.
         NotificationPill {output:shelf.output;framed:shelf.framedParts;height:parent.height;visible:rightGroup.contextual&&!Activities.collapsed&&Notifier.inbox.length>0}
 
-        // Status: tray, battery, sound and network in one pill. Volume changes show here.
+        // Status: tray, battery, sound and network in one pill. OSD changes show here.
         Rectangle {
             id:status
             height:parent.height;radius:height/2
@@ -214,18 +214,22 @@ Item {
                 Glyph {anchors.verticalCenter:parent.verticalCenter;font.pixelSize:19;color:shelf.ink;name:Hub.status.wifi ? "wifi" : "wifiOff"}
                 Glyph {visible:Hub.dnd;anchors.verticalCenter:parent.verticalCenter;font.pixelSize:19;color:shelf.ink;name:"quiet"}
             }
-            // Volume feedback: icon, track and value replace the status icons for a moment.
+            // OSD feedback: the card that the popup shows elsewhere replaces the status icons for a moment.
             Row {
                 id:osdRow;anchors.verticalCenter:parent.verticalCenter;x:shelf.framedParts ? 10 : 3;spacing:10
                 opacity:shelf.osdHere ? 1 : 0;visible:opacity>0
+                readonly property var card:OsdState.card
+                readonly property bool hasLevel:card.level>=0
                 Behavior on opacity {NumberAnimation {duration:Theme.motion(Theme.durShort)}}
-                Glyph {anchors.verticalCenter:parent.verticalCenter;font.pixelSize:20;color:Theme.primary;name:Hub.status.muted ? "mute" : "volume"}
+                Glyph {anchors.verticalCenter:parent.verticalCenter;font.pixelSize:20;color:osdRow.card.on ? Theme.primary : shelf.ink;name:osdRow.card.icon}
                 Rectangle {
-                    width:120;height:6;radius:3;anchors.verticalCenter:parent.verticalCenter;color:Theme.alpha(Theme.primary,.22)
-                    Rectangle {width:parent.width*(Hub.status.muted ? 0 : Math.max(0,Math.min(100,Hub.status.volume))/100);height:parent.height;radius:3;color:Theme.primary
-                        Behavior on width {NumberAnimation {duration:Theme.motion(Theme.durShort)}}}
+                    visible:osdRow.hasLevel
+                    width:120;height:8;radius:4;anchors.verticalCenter:parent.verticalCenter;color:Theme.secondaryContainer
+                    Rectangle {width:parent.width*Math.max(0,Math.min(100,osdRow.card.level))/100;height:parent.height;radius:4;color:osdRow.card.on ? Theme.subtext : Theme.primary
+                        Behavior on width {NumberAnimation {duration:Theme.motion(Theme.durShort);easing.type:Easing.OutCubic}}}
                 }
-                MText {anchors.verticalCenter:parent.verticalCenter;width:30;text:Hub.status.muted ? "Off" : Hub.status.volume;role:"label";font.features:{"tnum":1};color:shelf.ink}
+                MText {visible:!osdRow.hasLevel;anchors.verticalCenter:parent.verticalCenter;width:Math.min(190,implicitWidth);text:osdRow.card.title;role:"label";color:shelf.ink}
+                MText {visible:text!=="";anchors.verticalCenter:parent.verticalCenter;width:Math.min(110,Math.max(osdRow.hasLevel ? 38 : 0,implicitWidth));text:osdRow.card.detail;role:"label";font.features:{"tnum":1};color:osdRow.hasLevel ? shelf.ink : Theme.subtext}
             }
             Accessible.role:Accessible.Button
             Accessible.name:"Quick settings · "+(Hub.status.wifi ? Hub.status.network : "Offline")
@@ -255,7 +259,7 @@ Item {
                 MText {id:timeOnly;anchors.centerIn:parent;visible:!clock.withDate;text:Qt.formatDateTime(Hub.now,"HH:mm");role:"titleS";font.features:{"tnum":1};color:clock.ink}
                 Row {
                     id:dateRow;visible:clock.withDate;anchors.centerIn:parent;spacing:8
-                    MText {anchors.verticalCenter:parent.verticalCenter;text:Qt.formatDateTime(Hub.now,"ddd d");role:"label";color:Theme.alpha(clock.ink,.75)}
+                    MText {anchors.verticalCenter:parent.verticalCenter;text:Qt.formatDateTime(Hub.now,"ddd d");role:"label";font.pixelSize:Theme.type.label.size+2;color:Theme.alpha(clock.ink,.75)}
                     MText {anchors.verticalCenter:parent.verticalCenter;text:Qt.formatDateTime(Hub.now,"HH:mm");role:"titleS";font.features:{"tnum":1};color:clock.ink}
                 }
                 MouseArea {id:clockMouse;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:shelf.show("clock")}

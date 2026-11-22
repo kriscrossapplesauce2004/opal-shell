@@ -187,7 +187,7 @@ Item {
                 }
             }
             SearchKeyboard {
-                visible:drawer.keyboardOpen&&!Hub.systemOskReady
+                visible:drawer.keyboardOpen&&!Hub.systemOskReady&&!Hub.hardwareKeyboard
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(implicitHeight,drawer.height*.42)
                 inputTarget:search;contextLabel:"Search apps";returnLabel:"Go"
                 onInsert:Hub.query=search.text

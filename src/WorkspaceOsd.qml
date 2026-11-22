@@ -1,14 +1,13 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-// Workspace switcher: slides down from the top edge on a workspace switch. Hover keeps it open and grows it into tiles; click or scroll switches.
+// Workspace switcher: slides down from the top edge only on an explicit open. Hover keeps it open and grows it into tiles; click or scroll switches.
 PanelWindow {
     id: osd
     // The target is computed once; reading the window screen back would make a binding loop with visible.
     readonly property var target: Hub.chooseScreen()
     screen: target
     property int shown: 0
-    property int baseline: -1
     property bool out: false
     // An IPC open stays longer and starts as tiles.
     property bool pinned: false
@@ -31,17 +30,13 @@ PanelWindow {
         if (sticky) pill.expand = true;
         hide.restart();
     }
-    // The first value after startup is only a baseline, so login and reload stay quiet.
+    // A workspace switch does not open the switcher; it only moves the marker while the switcher is open.
     Connections {
         target: Hub
         function onStatusChanged() {
             const w = Hub.status.workspace || 0;
-            if (!Hub.status.hypr || w <= 0) return;
-            if (osd.baseline < 0) { osd.baseline = w; osd.shown = w; return; }
-            if (w === osd.shown && osd.out) { hide.restart(); return; }
-            if (w === osd.shown) return;
-            osd.shown = w;
-            osd.out = true;
+            if (!osd.out || !Hub.status.hypr || w <= 0) return;
+            if (w !== osd.shown) osd.shown = w;
             hide.restart();
         }
         function onWorkspaceOverviewRequest() { osd.show(true); }

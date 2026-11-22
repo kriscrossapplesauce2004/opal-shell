@@ -5,7 +5,7 @@ import Quickshell.Wayland
 PanelWindow {
     id:top
     readonly property bool fullscreen:screen&&(Hub.status.fullscreenMonitors||[]).indexOf(screen.name)>=0
-    visible:!fullscreen
+    visible:!fullscreen&&!Hub.immersive
     anchors {top:true;left:true;right:true}
     implicitHeight:56
     exclusiveZone:implicitHeight

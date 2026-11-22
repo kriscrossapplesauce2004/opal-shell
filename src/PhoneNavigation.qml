@@ -11,12 +11,13 @@ Item {
     // Home closes every Opal surface; the embedded home screen is then what remains.
     function home() {if(output)Hub.targetScreen=output;PhoneState.goHome();}
     function back() {if(PhoneState.recentsOpen){PhoneState.closeRecents();return;}if(Hub.page==="settings"&&Hub.settingsSection!=="")Hub.settingsSection="";else if(Hub.controlDetail!==""&&(Hub.page==="controls"||Hub.page==="notifications"))Hub.controlDetail="";else if(Hub.page==="launcher"&&Hub.mobileTab!=="home")go("home");else if(Hub.page===""&&PhoneState.appInFront)PhoneState.back();else Hub.close();}
+    readonly property bool refined:Hub.prefs.shelfDesign==="live"
     // No bar background: the navigation floats over the wallpaper or app, like a modern phone.
-    Rectangle {anchors.fill:parent;color:Hub.page===""||Hub.page==="launcher" ? "transparent" : Theme.alpha(Theme.base,.6)}
+    Rectangle {anchors.fill:parent;color:Hub.page===""||Hub.page==="launcher" ? "transparent" : nav.refined ? Theme.base : Theme.alpha(Theme.base,.6)}
     // Three buttons: back triangle, home circle and recents square, drawn as outlines.
     RowLayout {
         visible:!!Hub.prefs.phoneButtons&&!nav.tablet;spacing:0
-        width:Math.min(parent.width-48,300)
+        width:Math.min(parent.width-48,nav.refined ? 340 : 300)
         x:(parent.width-width)/2;y:(parent.height-height)/2
         NavKey {
             tooltip:"Back";onActivated:nav.back()
@@ -111,7 +112,8 @@ Item {
         signal activated()
         signal held()
         Layout.fillWidth:true;Layout.preferredHeight:48
-        Rectangle {anchors.centerIn:parent;width:56;height:40;radius:20;color:Theme.stateLayer;opacity:keyMouse.pressed ? .14 : 0;Behavior on opacity {NumberAnimation {duration:Theme.motion(120)}}}
+        Rectangle {anchors.centerIn:parent;width:nav.refined&&keyMouse.pressed ? 76 : 56;height:40;radius:20;color:Theme.stateLayer;opacity:keyMouse.pressed ? .14 : 0;Behavior on opacity {NumberAnimation {duration:Theme.motion(120)}}
+            Behavior on width {NumberAnimation {duration:Theme.motion(Theme.durShort);easing.type:Easing.OutCubic}}}
         MouseArea {id:keyMouse;anchors.fill:parent;onClicked:key.activated();onPressAndHold:key.held()}
         Accessible.role:Accessible.Button;Accessible.name:tooltip;Accessible.onPressAction:activated()
     }

@@ -48,6 +48,7 @@ ShellRoot {
             {name:"bar-split",ui:"bars",w:1440,h:300,music:true,barStyle:"split"},
             {name:"bar-edge",ui:"bars",w:1440,h:300,light:true,barStyle:"edge"},
             {name:"bar-osd",ui:"bars",w:1440,h:300,barStyle:"islands",osd:true,flash:true},
+            {name:"bar-osd-caps",ui:"bars",w:1440,h:300,barStyle:"islands",osd:true,osdKind:"caps",flash:true},
             {name:"context-menus",ui:"menus",w:980,h:560},
             {name:"context-menus-light",ui:"menus",w:980,h:560,light:true},
             {name:"search-empty",ui:"search",w:1280,h:800},
@@ -79,8 +80,8 @@ ShellRoot {
             {name:"settings-link",ui:"settings",w:980,h:800,section:"link",link:true},
             {name:"settings-home",ui:"settings",w:980,h:800},
             {name:"settings-phone",ui:"settings",w:360,h:740,light:true},
-            {name:"volume-osd-dark",ui:"osd",w:340,h:112},
-            {name:"volume-osd-light",ui:"osd",w:320,h:112,light:true},
+            {name:"volume-osd-dark",ui:"osd",w:344,h:64},
+            {name:"volume-osd-light",ui:"osd",w:320,h:64,light:true},
             {name:"expressive-controls",ui:"shapes",w:600,h:310},
             {name:"audio-drawer-dark",ui:"audio",w:444,h:354,music:true,wheel:true},
             {name:"audio-drawer-light",ui:"audio",w:360,h:354,music:true,light:true},
@@ -164,9 +165,6 @@ ShellRoot {
             {name:"phone-landscape",ui:"phone",w:800,h:480},
             {name:"console",ui:"console",w:1280,h:800},
             {name:"console-search",ui:"console",w:1280,h:800,search:true},
-            {name:"console-actions",ui:"console",w:1280,h:800,menu:true},
-            {name:"console-session",ui:"console",w:960,h:600,menu:true,section:1},
-            {name:"console-setup-light",ui:"console",w:960,h:600,menu:true,section:3,light:true,nintendo:true},
             {name:"phone-bars",ui:"phonebars",w:390,h:844},
             {name:"phone-bars-light",ui:"phonebars",w:360,h:740,light:true,buttons:true},
             {name:"activity-shelf-1",ui:"bars",w:1440,h:300,barStyle:"islands",activities:1},
@@ -217,9 +215,6 @@ ShellRoot {
             {name:"pad-polkit-keyboard",ui:"padpolkit",w:900,h:640,light:true,pad:["accept"]},
             {name:"console-hero-hd",ui:"console",w:1280,h:800},
             {name:"console-hero-fhd-light",ui:"console",w:1920,h:1080,light:true,tab:"All"},
-            {name:"console-detail-hd",ui:"console",w:1280,h:800,detail:true,pad:["down"]},
-            {name:"console-detail-light",ui:"console",w:1280,h:800,detail:true,light:true,pad:["down","down"]},
-            {name:"console-hub-library",ui:"console",w:1280,h:800,hub:4},
             {name:"pad-guard",ui:"shapes",w:600,h:310,guard:true,pad:[]},
             {name:"qa-close",ui:"quickaccess",w:1280,h:800,tab:0,pad:["down","back"],expectClosed:true},
             {name:"qa-tab-step",ui:"quickaccess",w:1280,h:800,tab:0,pad:["nextTab","nextTab","down"],expectTab:2},
@@ -289,7 +284,7 @@ ShellRoot {
         Timer {interval:80;repeat:true;running:fixture.step<fixture.cases.length&&!!fixture.cases[fixture.step].desktopSections
             onTriggered:{if(Opal.Hub.ddc.items.length!==2)Opal.Hub.ddc={items:[{bus:5,connector:"DP-1",model:"DELL U2720Q",ddc:true,value:70,max:100},{bus:6,connector:"HDMI-A-1",model:"LG 27GL850",ddc:true,value:40,max:100}],available:true};if(Opal.Hub.status.battery!==-1||Opal.Hub.status.brightness!==-1)Opal.Hub.status=Object.assign({},Opal.Hub.status,{battery:-1,brightness:-1,batteries:[{name:"soundcore Q20i",percent:30,charging:false}]});}
         }
-        Component {id:osdView;Opal.VolumeOsd {}}
+        Component {id:osdView;Opal.OsdCard {held:true}}
         Component {id:shapeView;Item {
             id:shapeFixture
             property alias slider:shapeSlider
@@ -334,7 +329,7 @@ ShellRoot {
         Component {id:startView;Item {
             property alias menu:startMenu
             Opal.Wallpaper {anchors.fill:parent;showWidgets:false}
-            Opal.Surface {x:18;y:parent.height-height-72;width:Math.min(760,parent.width-36);height:Math.min(620,parent.height-88);radius:28
+            Opal.Surface {x:18;y:parent.height-height-72;width:Math.min(740,parent.width-36);height:Math.min(560,parent.height-88);radius:28
                 Opal.StartMenu {id:startMenu;anchors.fill:parent}
             }
             Opal.DesktopShelf {anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;height:64}
@@ -489,8 +484,8 @@ ShellRoot {
         Component {id:phoneDockView;Opal.PhoneDockPanel {}}
         Component {id:barsView;Item {
             Opal.Wallpaper {anchors.fill:parent;imagePath:"file://"+Quickshell.env("HOME")+"/Ocean.png";dim:0;showWidgets:false}
-            Opal.WorkspacePill {visible:!!fixture.cases[fixture.step].pill;anchors.horizontalCenter:parent.horizontalCenter;y:10;shown:2}
-            Opal.DesktopShelf {visible:Opal.Hub.prefs.barStyle==="split"&&!fixture.cases[fixture.step].pill;part:"top";anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;height:56}
+            Opal.WorkspacePill {visible:!!(fixture.cases[fixture.step]||{}).pill;anchors.horizontalCenter:parent.horizontalCenter;y:10;shown:2}
+            Opal.DesktopShelf {visible:Opal.Hub.prefs.barStyle==="split"&&!(fixture.cases[fixture.step]||{}).pill;part:"top";anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;height:56}
             Opal.DesktopShelf {anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;height:Opal.Hub.prefs.barStyle==="edge" ? 52 : 64}
         }}
         Component {id:workspaceView;Item {
@@ -602,7 +597,7 @@ ShellRoot {
             if(test.hyprFix){Opal.Hub.compositorActive=true;Opal.Hub.compositorWindows=[{title:"Project notes",className:"code",address:"fixture-project",workspace:1,at:[0,0],size:[960,1080]},{title:"Mozilla Firefox",className:"firefox",address:"fixture-web",workspace:1,at:[960,0],size:[960,1080]}];Opal.Hub.status=Object.assign({},Opal.Hub.status,{hypr:true,workspace:1,workspaces:[1],activeAddress:"fixture-project",monitors:[{name:"M",workspace:1,x:0,y:0,width:1920,height:1080,scale:1,transform:0}]});}
             Opal.Hub.prefs=Object.assign({},Opal.Hub.prefs,{barStyle:test.barStyle||"islands"});
             if(test.ui==="bars")Opal.Hub.compositorActive=true,Opal.Hub.compositorWindows=[{title:"Project notes",className:"code",address:"fixture-project",workspace:2},{title:"Mozilla Firefox",className:"firefox",address:"fixture-web",workspace:1}];
-            Opal.Hub.osdScreen=null;Opal.Hub.osd=test.osd ? "Volume" : "";
+            Opal.Hub.osdScreen=null;Opal.Hub.osdKind=test.osdKind||"volume";Opal.Hub.osd=test.osd ? "Volume" : "";
             // A desktop without a battery: tiles that repeat a section step aside, and DDC monitors get brightness sliders.
             if(test.desktopSections){Opal.Hub.prefs=Object.assign({},Opal.Hub.prefs,{sheetSections:["sliders","tiles","media","battery"],quickTiles:["wifi","bluetooth","dnd","awake","theme","saver","keyboard","autohide","convergence","android","media","devices"]});Opal.Hub.status=Object.assign({},Opal.Hub.status,{battery:-1,brightness:-1,batteries:[{name:"soundcore Q20i",percent:30,charging:false}]});Opal.Hub.ddc={items:[{bus:5,connector:"DP-1",model:"DELL U2720Q",ddc:true,value:70,max:100},{bus:6,connector:"HDMI-A-1",model:"LG 27GL850",ddc:true,value:40,max:100}],available:true};}
             if(test.music)Opal.Hub.status=Object.assign({},Opal.Hub.status,{track:"A little evening music",artist:"Local player",art:"file://"+Quickshell.env("HOME")+"/Pictures/Wallpapers/Fixture-1.png",playing:true,volume:40,audioOutput:"Headphones"});
@@ -644,8 +639,6 @@ ShellRoot {
             if(test.detailGrow!==undefined){const it=view.item;it.detailOrigin=Qt.rect(14,150,150,36);it.detailKind="wifi";it.detail=test.detailGrow;}
             if(test.ui==="console"){
                 if(test.tab)view.item.category=test.tab;
-                if(test.hub!==undefined){view.item.menuTab=test.hub;view.item.menuOpen=true;}
-                if(test.detail){Opal.GameState.detail={id:"steam:1",playtimeMinutes:754,lastPlayed:1790000000,sizeBytes:5400000000,uninstallable:true};view.item.detailOpen=true;}
                 else Opal.GameState.detail=({id:"steam:1",playtimeMinutes:754,lastPlayed:1790000000,sizeBytes:5400000000,uninstallable:true});
             }
             if(test.ui==="padsettings")Opal.Hub.settingsSection=test.section||"";
@@ -763,18 +756,7 @@ ShellRoot {
                 view.item.navigate("accept");
                 if(view.item.query!=="qw")console.error("ASSERTION_FAILED: controller keyboard",view.item.query);
             }
-            if(test.menu) {
-                view.item.navigate("menu");
-                view.item.navigate("nextTab");
-                if(view.item.menuTab!==1||view.item.menuIndex!==0)console.error("ASSERTION_FAILED: play hub category");
-                view.item.navigate("down");
-                if(view.item.menuIndex!==1)console.error("ASSERTION_FAILED: play hub selection");
-                view.item.navigate("back");
-                if(view.item.menuOpen)console.error("ASSERTION_FAILED: play hub back");
-                view.item.navigate("menu");view.item.menuTab=test.section||0;view.item.menuIndex=0;
-                if(test.nintendo&&view.item.acceptButton!=="B")console.error("ASSERTION_FAILED: swapped button hints");
-            }
-            if(test.ui==="console"&&!test.search&&!test.menu&&!test.detail&&test.hub===undefined) {
+            if(test.ui==="console"&&!test.search) {
                 view.item.navigate("right");
                 if(view.item.library.length>1&&view.item.selection!==1)console.error("ASSERTION_FAILED: controller grid");
                 view.item.navigate("left");

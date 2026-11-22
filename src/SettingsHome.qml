@@ -14,6 +14,7 @@ SettingsPage {
         options:[{value:"islands",label:"Islands",icon:"view_column"},{value:"dock",label:"Dock",icon:"call_to_action"},{value:"split",label:"Split",icon:"splitscreen"},{value:"edge",label:"Edge",icon:"bottom_navigation"}]
         onPicked:value=>Hub.set("barStyle",value)}
     SettingsGroup {title:"Shelf"
+        SettingToggle {icon:"dock_to_bottom";title:"Live bar";description:"Try the new shelf, with live info growing out of the clock";checked:Hub.prefs.shelfDesign==="live";onToggled:Hub.set("shelfDesign",checked ? "classic" : "live")}
         SettingToggle {icon:"vertical_align_bottom";title:"Hide the shelf automatically";description:"Move to the bottom edge to reveal it";checked:!!Hub.prefs.taskbarAutoHide;onToggled:Hub.set("taskbarAutoHide",!checked)}
         SettingToggle {icon:"format_align_center";title:"Center apps";description:"System controls stay on the right";checked:!!Hub.prefs.taskbarCenter;onToggled:Hub.set("taskbarCenter",!checked)}
         SettingToggle {icon:"label";title:"Window labels";description:"Titles appear when there is room";checked:!!Hub.prefs.taskbarLabels;onToggled:Hub.set("taskbarLabels",!checked)}

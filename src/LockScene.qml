@@ -134,8 +134,8 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatDateTime(Hub.now, "HH:mm")
             font.pixelSize: Math.min(200, scene.width * .16)
-            font.weight: Font.Black
-            font.variableAxes: ({"wdth": 125, "ROND": 100})
+            font.weight: Font.Bold
+            font.variableAxes: ({"wdth": 100, "ROND": 0})
             font.features: {"tnum": 1}
             color: "#ffffff"
         }

@@ -57,7 +57,7 @@ Item {
     readonly property real popupX: Math.max(-deckPosition.x + 6, Math.min(width / 2 - popupWidth / 2, keyboard.width - deckPosition.x - popupWidth - 6))
     readonly property bool tonalStyle: keyboard.keyStyle === "tonal"
     readonly property bool filled: toggled && latch || accent
-    readonly property real restingRadius: round || toolbar ? height / 2 : tile ? 20 : big ? 22 : dense ? 12 : 14
+    readonly property real restingRadius: toolbar ? height / 2 : 10
     z: down ? 20 : focused ? 30 : 0
     implicitHeight: 56
     Accessible.role: Accessible.Button
@@ -131,7 +131,7 @@ Item {
         anchors.fill: parent; anchors.margins: key.toolbar || key.round ? 3 : key.tile ? 3 : 2.5
         objectName: "keySurface"
         // The pressed key morphs into a pill.
-        radius: key.down && !key.tile && !key.round && !key.toolbar ? height / 2 : key.focused && !key.tile ? Math.min(height / 2, 20) : key.restingRadius
+        radius: key.restingRadius
         scale: key.focused && key.keyboard.controllerActive ? 1.12 : 1
         Behavior on radius { NumberAnimation { duration: key.keyboard.reduceMotion ? 0 : 110; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: key.keyboard.reduceMotion ? 0 : 140; easing.type: Easing.OutBack } }

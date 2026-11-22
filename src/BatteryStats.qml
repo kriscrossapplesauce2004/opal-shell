@@ -43,7 +43,7 @@ Item {
             }
             Column {
                 anchors.verticalCenter: parent.verticalCenter; x: 24; spacing: 2
-                MText { text: (b.percent !== null && b.percent !== undefined ? b.percent : Math.max(0, Hub.status.battery)) + "%"; font.pixelSize: 52; font.weight: Font.Black; font.variableAxes: ({"wdth": 125, "ROND": 100}); color: Theme.text }
+                MText { text: (b.percent !== null && b.percent !== undefined ? b.percent : Math.max(0, Hub.status.battery)) + "%"; font.pixelSize: 52; font.weight: Font.Bold; font.variableAxes: ({"wdth": 100, "ROND": 0}); color: Theme.text }
                 MText { text: (b.status || (Hub.status.charging ? "Charging" : "Discharging")) + (page.timeText ? " · " + page.timeText : ""); font.pixelSize: 14; color: Theme.text }
             }
             Glyph { anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; name: page.charging ? "bolt" : "battery_full"; font.pixelSize: 40; color: Theme.text }

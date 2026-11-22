@@ -417,6 +417,10 @@ fi
 
 if [[ "$install_hyprland" -eq 1 ]]; then
     install_windowing_plugin
+    # Hypr3D is optional. Rebuild it only when the user installed it.
+    if [[ -f "${OPAL_PLUGIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/opal/plugins}/hypr3d.so" ]]; then
+        bash "$source_dir/../plugins/hypr3d/build.sh" || echo "Hypr3D build failed; the 3D room may stop working." >&2
+    fi
     install_hyprland_hook
     install_autostart_hook
 fi

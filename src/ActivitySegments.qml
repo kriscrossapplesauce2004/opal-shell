@@ -9,6 +9,8 @@ Row {
     property bool labels: false
     // Calm: icons and short values only, and at most two segments.
     property bool calm: Activities.calm
+    // Icons only and no labels, for a small space such as the bar next to a notch.
+    property bool iconsOnly: false
     property int maxSegments: calm ? 2 : 4
     property real size: 44
     property real maxLabel: 180
@@ -35,7 +37,7 @@ Row {
             // The lead keeps the tint of its kind; the rest stay calm.
             readonly property bool tinted: lead && ActivityStyle.tone(kind) !== "neutral" && ActivityStyle.tone(kind) !== "media"
             readonly property color ink: selected ? Theme.onContainer : tinted ? ActivityStyle.ink(kind) : Theme.text
-            readonly property string label: segs.calm ? (lead ? (a.short || "") : "") : (segs.labels || lead) ? (a.title || a.short || "") : (a.short || "")
+            readonly property string label: segs.iconsOnly ? "" : segs.calm ? (lead ? (a.short || "") : "") : (segs.labels || lead) ? (a.title || a.short || "") : (a.short || "")
             height: segs.size
             width: content.implicitWidth + (label !== "" ? 26 : 20)
             topLeftRadius: index === 0 ? height / 2 : 6; bottomLeftRadius: topLeftRadius

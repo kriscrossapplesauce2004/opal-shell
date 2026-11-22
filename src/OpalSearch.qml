@@ -136,7 +136,7 @@ FocusScope {
     function sendClaude() { if (sentQuery === query || Hub.aiEnabled === false) return; sentQuery = query; Hub.askClaude(query); }
     function run(item, fresh) {
         if (!item) return;
-        if (item.kind === "app") { if (fresh) Hub.launchNew(item.data); else Hub.launch(item.data); }
+        if (item.kind === "app") { if (fresh || !s.touch) Hub.launchNew(item.data); else Hub.launch(item.data); }
         else if (item.kind === "window") Hub.focusWindow(item.data);
         else if (item.kind === "web") { Hub.command({action: "web", text: query.replace(/^\?\s*/, "")}); Hub.close(); }
         else if (item.kind === "setting") { if (item.get) item.set(!item.get()); else Hub.openSettings(item.open); }
@@ -254,7 +254,7 @@ FocusScope {
                         AppIcon { anchors.horizontalCenter: parent.horizontalCenter; width: 48; height: 48; app: cell.modelData; style: "raw" }
                         MText { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.name; role: "label" }
                     }
-                    MouseArea { id: cellMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hub.launch(cell.modelData) }
+                    MouseArea { id: cellMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (s.touch) Hub.launch(cell.modelData); else Hub.launchNew(cell.modelData); } }
                     Accessible.role: Accessible.Button; Accessible.name: cell.modelData.name
                 }
             }

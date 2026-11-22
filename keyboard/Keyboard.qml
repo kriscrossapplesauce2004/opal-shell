@@ -29,11 +29,11 @@ Rectangle {
     property bool emojiSearching: false
     property string gestureHint: ""
     property var recentEmoji: []
-    property bool autoCapitalize: true
+    property bool autoCapitalize: false
     property bool handheld: false
     property bool terminalToggle: false
     property string keyStyleSession: ""
-    property real heightScale: 1
+    property real heightScale: 0.85
     property bool floating: false
     property real floatX: 0
     property real floatY: 0

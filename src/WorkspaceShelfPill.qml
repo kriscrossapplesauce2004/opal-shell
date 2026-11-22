@@ -5,6 +5,8 @@ Rectangle {
     property var output: null
     property real panelHeight: 64
     property bool framed: true
+    // Live bar: plain ink at rest. It takes colour only while open, on hover or after a switch.
+    property bool quiet: false
     readonly property var spaces: {
         const list = (Hub.status.workspaces || []).filter(n => n > 0).slice().sort((a, b) => a - b);
         return list.indexOf(current) >= 0 || current <= 0 ? list : list.concat([current]).sort((a, b) => a - b);
@@ -55,9 +57,10 @@ Rectangle {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             readonly property bool named: pill.wide && pill.info.name !== "" && !pill.info.auto
-            readonly property color ink: pill.info.color ? Theme.base : Theme.onPrimary
+            readonly property bool plain: pill.quiet && !pill.wide && !pill.open
+            readonly property color ink: plain ? (pill.info.color || Theme.text) : pill.info.color ? Theme.base : Theme.onPrimary
             width: named ? badgeRow.implicitWidth + 20 : Math.max(30, badgeRow.implicitWidth + 16); height: 30; radius: 15
-            color: pill.info.color || Theme.primary
+            color: plain ? "transparent" : pill.info.color || Theme.primary
             Behavior on width { NumberAnimation { duration: Theme.motion(Theme.durMedium); easing.type: Easing.OutCubic } }
             Row {
                 id: badgeRow; anchors.centerIn: parent; spacing: 6
@@ -90,6 +93,7 @@ Rectangle {
                 Rectangle {
                     required property var modelData
                     readonly property bool on: Number(modelData) === pill.current
+                    visible: !pill.quiet || pill.wide || pill.open || (urgent && !on)
                     readonly property bool urgent: Hub.windows.some(w => Number(w.workspace) === Number(modelData) && Hub.urgent(w))
                     anchors.verticalCenter: parent.verticalCenter
                     width: on ? 14 : 6; height: 6; radius: 3

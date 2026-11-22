@@ -43,7 +43,7 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 18; spacing: 12
         Row {
             spacing: 6
-            MText { text: Qt.formatDateTime(Hub.now, "HH:mm"); font.pixelSize: 64; font.weight: Font.Black; font.variableAxes: {"wdth": 125, "ROND": 100}; font.features: {"tnum": 1}; color: Theme.primary }
+            MText { text: Qt.formatDateTime(Hub.now, "HH:mm"); font.pixelSize: 64; font.weight: Font.Bold; font.variableAxes: {"wdth": 100, "ROND": 0}; font.features: {"tnum": 1}; color: Theme.primary }
             MText { text: Qt.formatDateTime(Hub.now, "ss"); role: "title"; color: Theme.subtext; font.features: {"tnum": 1}; anchors.bottom: parent.bottom; anchors.bottomMargin: 12 }
         }
         MText { text: Qt.formatDateTime(Hub.now, "dddd d MMMM"); role: "titleS"; color: Theme.subtext; Layout.topMargin: -12 }

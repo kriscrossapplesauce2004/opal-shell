@@ -56,7 +56,8 @@ QtObject {
     function receive(e) {
         if (e.event === "gamePerf") perf = e;
         else if (e.event === "gameDetail") detail = e;
-        else if (e.event === "gameWidgets") widgets = e;
+        // The refresh runs every 30 seconds. Same data must not rebuild rows, because that loses the controller focus.
+        else if (e.event === "gameWidgets") { if (JSON.stringify(e) !== JSON.stringify(widgets)) widgets = e; }
         else if (e.event === "gameProfile") applied = e;
     }
     function refresh() { Hub.command({action: "perf-get"}); }

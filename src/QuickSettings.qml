@@ -78,6 +78,7 @@ Item {
             }
             MText {visible:q.editing;text:"Edit";role:"title";Layout.leftMargin:6}
             Item {Layout.fillWidth:true}
+            MButton {visible:!q.editing&&Hub.immersive;icon:"logout";text:"Leave 3D";compact:true;implicitHeight:40;filled:true;tooltip:"Leave the 3D room";onClicked:{Hub.close();Hub.immersive=false;Hub.command({action:"room3d",verb:"close"});}}
             MButton {visible:!q.editing;icon:"edit";compact:true;implicitWidth:40;implicitHeight:40;contained:true;tooltip:"Edit tiles";onClicked:q.editing=true}
             MButton {visible:!q.editing;icon:"lock";compact:true;implicitWidth:40;implicitHeight:40;contained:true;tooltip:"Lock";onClicked:{Hub.close();Hub.lock();}}
             MButton {visible:!q.editing;icon:"power";compact:true;implicitWidth:40;implicitHeight:40;contained:true;tooltip:"Power";onClicked:q.confirm="menu"}

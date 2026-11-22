@@ -235,7 +235,8 @@ class WorkspaceEventTests(unittest.TestCase):
             state = {'workspaces':[{'id':1},{'id':2}], 'clients':[],
                      'monitors':[{'id':0,'name':'TEST-1','activeWorkspace':{'id':1},'specialWorkspace':{'id':0}}],
                      'activeworkspace':{'id':1,'monitor':'TEST-1'},
-                     'activewindow':{'title':'Initial','address':'0x123'}}
+                     'activewindow':{'title':'Initial','address':'0x123'},
+                     'devices':{'keyboards':[{'name':'opal-test-tool','main':False,'active_keymap':'(unnamed)'},{'name':'opal-test-keyboard','main':True,'active_keymap':'Opal test layout'}]}}
 
             def serve_queries():
                 while not stopped.is_set():
@@ -256,6 +257,7 @@ class WorkspaceEventTests(unittest.TestCase):
                 stream, _ = event_socket.accept()
                 initial = events.get(timeout=1)['data']
                 self.assertEqual(initial['workspace'], 1)
+                self.assertEqual(initial['keyboardLayout'], 'Opal test layout')
                 start = time.monotonic()
                 stream.sendall(b'workspacev2>>2,2\nactivewindow>>test,Title, with commas\n')
                 self.assertEqual(events.get(timeout=.2)['data'], {'workspace':2, 'workspaceName':'2'})

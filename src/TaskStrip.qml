@@ -6,6 +6,9 @@ Item {
     id:s
     property bool labels:true
     property bool islandStyle:false
+    // Live bar: icons with the front app named. Whole apps only, up to availableWidth; the rest are in hiddenGroups.
+    property bool frontLabel:false
+    property real availableWidth:0
     property var output:null
     property real panelHeight:0
     readonly property bool contextOpen:Hub.taskbarContextOpen&&Hub.taskbarContextScreen===s.output
@@ -19,10 +22,32 @@ Item {
     // Rows keyed by app or window group, so delegates survive each Hub update.
     KeyedListModel {id:taskModel;key:"key"}
     onGroupsChanged:taskModel.sync(groups)
-    readonly property bool uniformTaskWidth:!labels||width<=500||groups.every(group=>group.windows.length>0)
+    readonly property var frontGroup:frontLabel ? groups.find(g=>g.windows.some(w=>Hub.active(w)))||null : null
+    MText {id:frontName;visible:false;role:"label";font.pixelSize:12;text:s.frontGroup ? s.frontGroup.name : ""}
+    readonly property real frontWidth:Math.min(180,Math.ceil(frontName.implicitWidth)+56)
+    // Which apps fit. The window slides along so the front app is always one of them.
+    readonly property var frame:{
+        if(!frontLabel)return {start:0,end:groups.length,width:0,x:0};
+        const widths=groups.map(g=>frontGroup&&g.key===frontGroup.key ? frontWidth : 40);
+        const total=widths.reduce((sum,w)=>sum+w,0);
+        if(total<=availableWidth)return {start:0,end:groups.length,width:total,x:0};
+        // Room for the overflow count, which LiveShelf draws beside the strip.
+        const room=Math.max(40,availableWidth-34);
+        const front=frontGroup ? groups.findIndex(g=>g.key===frontGroup.key) : -1;
+        let start=0,end=0,used=0;
+        while(end<widths.length&&used+widths[end]<=room){used+=widths[end];end+=1;}
+        while(front>=end&&end<widths.length){
+            used+=widths[end];end+=1;
+            while(used>room&&start<end-1){used-=widths[start];start+=1;}
+        }
+        return {start:start,end:end,width:used,x:widths.slice(0,start).reduce((sum,w)=>sum+w,0)};
+    }
+    readonly property var hiddenGroups:frontLabel ? groups.slice(0,frame.start).concat(groups.slice(frame.end)) : []
+    Binding {target:scroller;property:"contentX";value:s.frame.x;when:s.frontLabel&&!s.dragging}
+    readonly property bool uniformTaskWidth:!frontLabel&&(!labels||width<=500||groups.every(group=>group.windows.length>0))
     readonly property real taskWidth:islandStyle ? (labels ? 160 : 44) : labels&&width>500 ? Math.max(100,Math.min(184,width/Math.max(1,repeater.count))) : 44
     // Natural width of all tasks, so a container can hug its content.
-    readonly property real naturalWidth:groups.reduce((sum,g)=>sum+(labels&&g.windows.length>0 ? taskWidth : 44),0)+Math.max(0,groups.length-1)*row.spacing
+    readonly property real naturalWidth:frontLabel ? frame.width : groups.reduce((sum,g)=>sum+(labels&&g.windows.length>0 ? taskWidth : 44),0)+Math.max(0,groups.length-1)*row.spacing
     readonly property real taskExtent:taskWidth+row.spacing
     Component.onCompleted:groups=Hub.taskGroups
     Connections {target:Hub;function onTaskGroupsChanged(){if(!s.dragging)s.groups=Hub.taskGroups;}}
@@ -54,9 +79,9 @@ Item {
     }
     Flickable {
         id:scroller;anchors.fill:parent;contentWidth:row.width;contentHeight:height;clip:true
-        interactive:!s.dragging;boundsBehavior:Flickable.StopAtBounds;flickableDirection:Flickable.HorizontalFlick
+        interactive:!s.dragging&&!s.frontLabel;boundsBehavior:Flickable.StopAtBounds;flickableDirection:Flickable.HorizontalFlick
         Row {
-            id:row;height:scroller.height;spacing:s.islandStyle ? 6 : 4
+            id:row;height:scroller.height;spacing:s.frontLabel ? 0 : s.islandStyle ? 6 : 4
             add:Transition {NumberAnimation {properties:"scale";from:.6;to:1;duration:Theme.motion(Theme.durShort);easing.type:Easing.OutCubic}}
             Repeater {
                 id:repeater;model:taskModel
@@ -74,7 +99,7 @@ Item {
                     Behavior on opacity {NumberAnimation {duration:Theme.motion(Theme.durShort)}}
                     // Positioner moves and displacement both animate x here.
                     Behavior on x {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
-                    readonly property bool labeled:s.labels&&group.windows.length>0&&(s.islandStyle||s.width>500)
+                    readonly property bool labeled:s.frontLabel ? focused : s.labels&&group.windows.length>0&&(s.islandStyle||s.width>500)
                     function openMenu(x,y) {
                         const wins=group.windows;const entries=group.app ? Hub.appMenu(group.app) : wins.length===1 ? Hub.windowMenu(wins[0]) : [{text:"Close all",icon:"close",quick:true,danger:true,run:()=>wins.forEach(w=>Hub.closeWindow(w))}].concat(wins.map(w=>({text:w.title,icon:"desktop",run:()=>Hub.focusWindow(w)})));
                         if(!entries.length)return;
@@ -83,7 +108,7 @@ Item {
                         const icon=group.windows.length ? "desktop" : "apps";
                         Hub.openTaskbarContext(s.output,origin.x+visual.width/2,s.output.height-s.panelHeight+origin.y,entries,true,title,icon);
                     }
-                    width:labeled ? s.taskWidth : 44
+                    width:s.frontLabel ? (focused ? s.frontWidth : 40) : labeled ? s.taskWidth : 44
                     height:row.height;z:dragged ? 10 : 0
                     Rectangle {anchors.fill:parent;anchors.margins:2;radius:14;visible:task.dragged;color:Theme.alpha(Theme.primary,.10);border.width:1;border.color:Theme.outline}
                     Item {
@@ -106,7 +131,7 @@ Item {
                             anchors.centerIn:parent
                             width:task.labeled ? parent.width : Math.min(parent.width,parent.height);height:Math.min(parent.width,parent.height)
                             radius:task.labeled ? height/2 : Theme.shapeMd
-                            color:task.dragged ? Theme.level(4) : Theme.primaryContainer
+                            color:task.dragged ? Theme.level(4) : s.frontLabel ? Theme.secondaryContainer : Theme.primaryContainer
                         }
                         // The halo follows the actual icon centre in both the
                         // compact and labelled taskbar layouts.
@@ -121,16 +146,16 @@ Item {
                             Behavior on opacity {NumberAnimation {duration:Theme.motion(130)}}
                             Behavior on scale {NumberAnimation {duration:Theme.motion(170);easing.type:Easing.OutCubic}}
                         }
-                        Image {id:taskIcon;x:task.labeled ? 10 : (parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter;width:s.islandStyle&&!task.labeled ? 26 : 24;height:width;sourceSize:Qt.size(48,48);source:Quickshell.iconPath(task.group.icon,true)
+                        Image {id:taskIcon;x:task.labeled ? 10 : (parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter;width:s.islandStyle&&!task.labeled&&!s.frontLabel ? 26 : 24;height:width;sourceSize:Qt.size(48,48);source:Quickshell.iconPath(task.group.icon,true)
                             scale:1
                             Behavior on scale {NumberAnimation {duration:Theme.motion(220);easing.type:Easing.OutCubic}}
                         }
                         Glyph {visible:taskIcon.status!==Image.Ready;x:taskIcon.x;anchors.verticalCenter:parent.verticalCenter;name:Hub.glyphForApp(task.group.app);font.pixelSize:24;color:s.islandStyle ? (Theme.light ? Theme.containerInk : Theme.primary) : Theme.primary}
-                        MText {visible:task.labeled;x:42;width:parent.width-58;anchors.verticalCenter:parent.verticalCenter;text:task.group.windows.length===1 ? task.group.windows[0].title : task.group.name;font.pixelSize:12;color:task.focused ? Theme.onContainer : Theme.text;role:"label"}
-                        Rectangle {visible:task.group.windows.length>1;anchors.right:parent.right;anchors.top:parent.top;anchors.rightMargin:1;width:16;height:16;radius:8;color:Theme.primaryContainer;border.width:1;border.color:Theme.outline
+                        MText {visible:task.labeled;x:s.frontLabel ? 40 : 42;width:parent.width-(s.frontLabel ? 52 : 58);anchors.verticalCenter:parent.verticalCenter;text:s.frontLabel||task.group.windows.length!==1 ? task.group.name : task.group.windows[0].title;font.pixelSize:12;color:s.frontLabel ? Theme.onSecondaryContainer : task.focused ? Theme.onContainer : Theme.text;role:"label"}
+                        Rectangle {visible:task.group.windows.length>1&&!s.frontLabel;anchors.right:parent.right;anchors.top:parent.top;anchors.rightMargin:1;width:16;height:16;radius:8;color:Theme.primaryContainer;border.width:1;border.color:Theme.outline
                             MText {anchors.centerIn:parent;text:Math.min(99,task.group.windows.length);font.pixelSize:9;font.weight:Font.Bold;color:Theme.onContainer}
                         }
-                        Rectangle {visible:task.group.windows.length>0;anchors.bottom:parent.bottom;anchors.bottomMargin:s.islandStyle ? 3 : 2;anchors.horizontalCenter:parent.horizontalCenter;width:task.focused ? 14 : 4;height:s.islandStyle ? 3 : 3;radius:2;color:s.islandStyle ? (Theme.light ? Theme.containerInk : Theme.primary) : Theme.primary
+                        Rectangle {visible:task.group.windows.length>0&&!(s.frontLabel&&task.focused);anchors.bottom:parent.bottom;anchors.bottomMargin:s.frontLabel ? 1 : s.islandStyle ? 3 : 2;anchors.horizontalCenter:parent.horizontalCenter;width:s.frontLabel ? (task.group.windows.length>1 ? 10 : 4) : task.focused ? 14 : 4;height:s.islandStyle ? 3 : 3;radius:2;color:s.frontLabel ? Theme.alpha(Theme.text,.7) : s.islandStyle ? (Theme.light ? Theme.containerInk : Theme.primary) : Theme.primary
                             Behavior on width {NumberAnimation {duration:Theme.motion(260);easing.type:Easing.OutCubic}}
                         }
                         // Urgent windows get an error dot that breathes slowly; reduced motion keeps it still.
@@ -177,7 +202,7 @@ Item {
                 }
             }
         }
-        ScrollBar.horizontal:ScrollBar {policy:ScrollBar.AsNeeded;height:3}
+        ScrollBar.horizontal:ScrollBar {policy:s.frontLabel ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded;height:3}
     }
     Timer {interval:30;repeat:true;running:s.dragging&&s.dragItem!==null
         onTriggered:{
