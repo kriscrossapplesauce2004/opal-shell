@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     parser.addOption({"width", "Preview width in logical pixels.", "pixels", "980"});
     parser.addOption({"height", "Preview height in logical pixels.", "pixels", "780"});
     parser.addOption({"handheld", "Preview in handheld controller mode."});
-    parser.addOption({"layout", "Initial preview layout or panel: letters, numbers, symbols, emoji, edit, menu, clipboard, trackpad.", "layout", "letters"});
+    parser.addOption({"layout", "Initial preview layout or panel: letters, numbers, symbols, emoji, edit, menu, clipboard, trackpad, resize.", "layout", "letters"});
     parser.addOption({"key-style", "Preview key style: tonal or borderless.", "style", ""});
     parser.addOption({"docked", "Preview the slim docked bar that a physical keyboard brings."});
     parser.addOption({"floating", "Preview the floating card (needs a width of 720 or more)."});
@@ -55,15 +55,16 @@ int main(int argc, char **argv) {
     PreferenceStore preferences;
     SuggestionEngine suggestions;
     ClipboardBridge clipboard;
-    PhysicalKeyboard physical;
+    PhysicalKeyboard physical(nullptr, preview ? QStringLiteral("/nonexistent/devices") : QStringLiteral("/proc/bus/input/devices"));
     if (parser.isSet("clipboard-fixture")) {
         QFile fixture(parser.value("clipboard-fixture"));
         if (fixture.open(QIODevice::ReadOnly)) clipboard.setFixture(fixture.read(2 * 1024 * 1024));
     }
     auto bus = QDBusConnection::sessionBus();
-    if (preview) input.preview();
-    if (parser.isSet("manual")) input.setAutoShow(false);
-    else {
+    if (preview) {
+        input.preview();
+    } else {
+        if (parser.isSet("manual")) input.setAutoShow(false);
         if (!bus.registerService("sm.puri.OSK0")) { qCritical("An OSK already owns sm.puri.OSK0, or the session bus is unavailable."); return 1; }
         if (!input.connectDisplay()) { qCritical().noquote() << input.status(); return 1; }
         if (!bus.registerObject("/sm/puri/OSK0", &input, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)) { qCritical("Cannot register the keyboard visibility interface."); return 1; }

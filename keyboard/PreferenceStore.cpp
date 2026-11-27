@@ -2,6 +2,8 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 PreferenceStore::PreferenceStore(QObject *parent) : QObject(parent) {
@@ -20,6 +22,26 @@ void PreferenceStore::setLightOverride(bool enabled) {
     if (forceLight == enabled) return;
     forceLight = enabled;
     reload();
+}
+
+void PreferenceStore::setValue(const QString &key, const QVariant &value) {
+    if (key.isEmpty() || current.value(key) == value) return;
+    current.insert(key, value);
+    emit changed();
+    if (!qEnvironmentVariableIsEmpty("BOREALIS_NO_SAVE")) return;
+    QJsonObject object;
+    QFile existing(path);
+    if (existing.open(QIODevice::ReadOnly)) {
+        const auto doc = QJsonDocument::fromJson(existing.read(1024 * 1024));
+        if (doc.isObject()) object = doc.object();
+    }
+    object.insert(key, QJsonValue::fromVariant(value));
+    QDir().mkpath(directory);
+    QSaveFile out(path);
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
+        out.commit();
+    }
 }
 
 void PreferenceStore::scheduleReload() { debounce.start(); }

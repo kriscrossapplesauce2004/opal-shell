@@ -112,7 +112,7 @@ Window {
     Keyboard {
         id: keyboard
         objectName: "keyboard"
-        preferences: preferenceStore.values; suggestions: suggestionEngine
+        preferences: preferenceStore.values; store: preferenceStore; suggestions: suggestionEngine
         visible: inputMethod.Visible
         backend: inputMethod; clips: typeof clipboardBridge !== "undefined" ? clipboardBridge : null
         physicalKeyboard: typeof physicalKeyboardDetector !== "undefined" ? physicalKeyboardDetector : null
@@ -127,8 +127,8 @@ Window {
         privateInput: previewMode ? window.privatePreview : inputMethod.sensitive
         purpose: previewMode && typeof previewPurpose !== "undefined" ? previewPurpose : inputMethod.purpose
         handed: previewMode && typeof previewPlacement !== "undefined" ? previewPlacement : 0
-        mode: initialLayout === "emoji" || initialLayout === "edit" || initialLayout === "menu" || initialLayout === "clipboard" || initialLayout === "trackpad" ? "letters" : initialLayout
-        initialPanel: ["emoji", "edit", "menu", "clipboard", "trackpad"].indexOf(initialLayout) >= 0 ? initialLayout : ""
+        mode: ["emoji", "edit", "menu", "clipboard", "trackpad", "resize"].indexOf(initialLayout) >= 0 ? "letters" : initialLayout
+        initialPanel: ["emoji", "edit", "menu", "clipboard", "trackpad", "resize"].indexOf(initialLayout) >= 0 ? initialLayout : ""
         keyStyleSession: typeof previewKeyStyle !== "undefined" ? previewKeyStyle : ""
         floatAtStart: previewMode && typeof previewFloating !== "undefined" && previewFloating
         terminalAtStart: previewMode && typeof previewTerminal !== "undefined" && previewTerminal

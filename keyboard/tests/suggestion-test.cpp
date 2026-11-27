@@ -12,6 +12,13 @@ private slots:
         QCOMPARE(engine.currentPrefixBytes(), 3);
         engine.updateEditorContext("teh", 3, false, 0);
         QVERIFY(engine.suggestions().contains("the"));
+        QVERIFY(engine.autoCorrectReady());
+        QCOMPARE(engine.autoCorrectWord(), QString("the"));
+        const auto glide = engine.glideCandidates("the");
+        QVERIFY(!glide.isEmpty());
+        QCOMPARE(glide.first(), QString("the"));
+        const auto borealisGlide = engine.glideCandidates("borealis");
+        QVERIFY(borealisGlide.contains("borealis"));
     }
     void predictsAndProtectsPrivateInput() {
         SuggestionEngine engine;

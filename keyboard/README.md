@@ -21,8 +21,10 @@ Pass `--show` to open the live system keyboard for the focused Wayland applicati
 ## Features
 
 - **Adaptive layouts** — Full width on phones, and centered, left-handed, right-handed, split (`↔`), or floating draggable card on tablets and desktops (720 px and wider). Automatically collapses to a slim suggestion/clipboard pill bar when a physical keyboard is attached (`--docked`).
-- **Permanent number row & stable deck height** — The top number row and suggestion strip stay fixed in place when switching between letter, symbol, and emoji grids. Numeric, phone, and URL fields open a dedicated keypad automatically.
-- **Word suggestions & typing aids** — Local prefix/typo suggestions from surrounding text, auto-capitalization after sentence punctuation, double-space period insertion, long-press accents and skin-tone variants, and held Backspace repeat. Suggestions and key popups are automatically suppressed in password and terminal fields.
+- **Permanent or optional number row & stable deck height** — The top strip and deck height stay locked in place when switching between letter, symbol, and emoji grids. Numeric, phone, and URL fields open a dedicated keypad automatically.
+- **Live Gboard-style resize & thumb lift** — `Tools → Resize` overlays drag handles directly on the visible keys so you can scale key height (`70%–140%`), adjust width, or lift the keyboard off the bottom bezel (`0–72 px`), persisted to `~/.local/state/opal/preferences.json`. Floating mode supports 2D corner resizing.
+- **Glide typing, word-scrub delete & autocorrect undo** — Drag across letter keys to trace a smooth scene-graph ribbon with spatial candidate ranking; slide left from `⌫` to highlight and delete whole words; Space commits high-confidence typo corrections and a single `⌫` immediately reverts to your exact typed letters.
+- **Word suggestions, smart paste & quick cursor** — Gboard 3-slot hairline suggestion strip with a quiet clipboard paste pill, a direct **Cursor (`✥`)** button, auto-capitalization, double-space period, and long-press accents. Suggestions, clipboard, and popups are suppressed in password and terminal fields.
 - **Tools drawer** — The apps button on the suggestion bar opens a 4×3 tool grid:
   - **Clipboard** — Queries Opal's clipboard history (`quickshell ipc call opal clipboardHistory`) with pinned items, code formatting, `#hex` color swatches, and image thumbnails.
   - **Emoji** — Categorized Faces, Hands, Life, and session Recent tabs.
