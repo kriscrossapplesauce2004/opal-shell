@@ -15,10 +15,10 @@ Item {
         visible: face.kind === "stacked"
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: -face.size * .5
-        MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "HH"); font.pixelSize: face.size; font.weight: Font.Black
-            font.variableAxes: ({"wdth": 125, "ROND": 100}); font.features: {"tnum": 1}; color: face.ink }
-        MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "mm"); font.pixelSize: face.size; font.weight: Font.Black
-            font.variableAxes: ({"wdth": 125, "ROND": 100}); font.features: {"tnum": 1}; color: face.soft }
+        MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "HH"); font.pixelSize: face.size; font.weight: Font.Bold
+            font.variableAxes: ({"wdth": 100, "ROND": 0}); font.features: {"tnum": 1}; color: face.ink }
+        MText { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDateTime(Hub.now, "mm"); font.pixelSize: face.size; font.weight: Font.Bold
+            font.variableAxes: ({"wdth": 100, "ROND": 0}); font.features: {"tnum": 1}; color: face.soft }
     }
     MText {
         id: thin

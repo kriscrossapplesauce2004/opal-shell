@@ -17,17 +17,37 @@ REFRESH_EVENTS = frozenset({
 })
 
 
+def _parse_int(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fullscreen_mode(value):
+    if isinstance(value, bool):
+        return 2 if value else 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    return 0
+
+
 def fullscreen_monitors(monitors, clients):
     """Return outputs with a true fullscreen client on a visible workspace."""
     result = []
     for monitor in monitors:
-        special = monitor.get('specialWorkspace', {}).get('id', 0)
-        workspace = special or monitor.get('activeWorkspace', {}).get('id')
-        if any(client.get('mapped') and not client.get('hidden', False)
+        if not isinstance(monitor, dict):
+            continue
+        name = monitor.get('name', '')
+        if not name:
+            continue
+        special = (monitor.get('specialWorkspace') or {}).get('id', 0)
+        workspace = special or (monitor.get('activeWorkspace') or {}).get('id')
+        if any(isinstance(client, dict) and client.get('mapped') and not client.get('hidden', False)
                and client.get('monitor') == monitor.get('id')
-               and client.get('workspace', {}).get('id') == workspace
-               and client.get('fullscreen') == 2 for client in clients):
-            result.append(monitor['name'])
+               and (client.get('workspace') or {}).get('id') == workspace
+               and (_fullscreen_mode(client.get('fullscreen')) & 2) for client in clients):
+            result.append(name)
     return result
 
 
@@ -95,7 +115,27 @@ def _handle_state_event(event, payload, patch, state):
 
 
 def new_state():
-    return {'urgent': [], 'special': {}, 'minimized': []}
+    return {'urgent': [], 'special': {}, 'minimized': [], 'mainKeyboard': None, 'knownKeyboards': set()}
+
+
+def _main_keyboard(devices):
+    """Return the keyboard Hyprland calls main, or an empty dict when there is none."""
+    if not isinstance(devices, dict):
+        return {}
+    return next((k for k in devices.get('keyboards', []) if isinstance(k, dict) and k.get('main')), {})
+
+
+def _cache_keyboards(devices, state):
+    # Cache keyboard names from devices so repeated activelayout events avoid IPC queries.
+    if not isinstance(devices, dict):
+        return None
+    keyboards = devices.get('keyboards')
+    if not isinstance(keyboards, list):
+        return None
+    state['knownKeyboards'] = {k.get('name') for k in keyboards if isinstance(k, dict) and k.get('name')}
+    main = _main_keyboard(devices).get('name') or ''
+    state['mainKeyboard'] = main
+    return main
 
 
 def _handle_event(event, payload, patch, query, state=None):
@@ -104,13 +144,41 @@ def _handle_event(event, payload, patch, query, state=None):
         return False
     if event == 'workspacev2':
         number, _, name = payload.partition(',')
-        patch({'workspace': int(number), 'workspaceName': name})
+        num = _parse_int(number)
+        data = {'workspaceName': name}
+        if num is not None:
+            data['workspace'] = num
+        patch(data)
     elif event == 'focusedmonv2':
         monitor, _, workspace = payload.partition(',')
-        patch({'workspace': int(workspace), 'activeMonitor': monitor})
+        num = _parse_int(workspace)
+        data = {'activeMonitor': monitor}
+        if num is not None:
+            data['workspace'] = num
+        patch(data)
     elif event == 'focusedmon':
         # This event has no workspace number on older Hyprland releases.
-        patch({'workspace': query('activeworkspace')['id'], 'activeMonitor': payload.split(',', 1)[0]})
+        ws = query('activeworkspace')
+        ws_id = ws.get('id') if isinstance(ws, dict) else None
+        data = {'activeMonitor': payload.split(',', 1)[0]}
+        if ws_id is not None:
+            data['workspace'] = ws_id
+        patch(data)
+    elif event == 'activelayout':
+        # Only the main keyboard updates the displayed layout; virtual keyboards are ignored.
+        keyboard, _, layout = payload.partition(',')
+        if layout:
+            main_kb = state.get('mainKeyboard')
+            known_kbs = state.get('knownKeyboards') or set()
+            if main_kb is None or (known_kbs and keyboard not in known_kbs):
+                queried = _cache_keyboards(query('devices'), state)
+                if queried is not None:
+                    main_kb = queried
+            if (main_kb or keyboard) == keyboard:
+                patch({'keyboardLayout': layout})
+    elif event == 'configreloaded':
+        state['mainKeyboard'] = None
+        state['knownKeyboards'] = set()
     elif event == 'activewindow':
         patch({'title': payload.partition(',')[2] or 'Your desktop'})
     elif event == 'activewindowv2':
@@ -163,44 +231,67 @@ def listen(emit):
         # Do not overwrite event-driven focus with a background snapshot.
         clients = query('clients')
         monitors = query('monitors')
-        names = {m.get('id'): m.get('name', '') for m in monitors}
+        workspaces = query('workspaces')
+        if not isinstance(clients, list) or not isinstance(monitors, list) or not isinstance(workspaces, list):
+            return False
+        names = {m.get('id'): m.get('name', '') for m in monitors if isinstance(m, dict)}
         data = {
-            'workspaces': [w['id'] for w in query('workspaces') if w['id'] > 0],
+            'workspaces': [w['id'] for w in workspaces if isinstance(w, dict) and isinstance(w.get('id'), int) and w['id'] > 0],
             'fullscreenMonitors': fullscreen_monitors(monitors, clients),
             # Monitor names and active workspaces let the phone home show and move windows between screens.
             # Geometry lets Rooms draw each workspace with its real tiling.
-            'monitors': [{'name': m.get('name', ''), 'workspace': m.get('activeWorkspace', {}).get('id', 0), 'workspaceName': m.get('activeWorkspace', {}).get('name', ''),
-                          'x': m.get('x', 0), 'y': m.get('y', 0), 'width': m.get('width', 0), 'height': m.get('height', 0),
-                          'scale': m.get('scale', 1) or 1, 'transform': m.get('transform', 0)} for m in monitors],
+            'monitors': [
+                {'name': m.get('name', ''),
+                 'workspace': (m.get('activeWorkspace') or {}).get('id', 0),
+                 'workspaceName': (m.get('activeWorkspace') or {}).get('name', ''),
+                 'x': m.get('x', 0), 'y': m.get('y', 0), 'width': m.get('width', 0), 'height': m.get('height', 0),
+                 'scale': m.get('scale', 1) or 1, 'transform': m.get('transform', 0)}
+                for m in monitors if isinstance(m, dict)
+            ],
             'windows': [
-                {'title': w['title'], 'className': w['class'],
-                 'address': w['address'], 'workspace': w['workspace']['id'], 'workspaceName': w['workspace'].get('name', ''),
+                {'title': w.get('title', ''), 'className': w.get('class', ''),
+                 'address': w.get('address', ''),
+                 'workspace': (w.get('workspace') or {}).get('id', 0),
+                 'workspaceName': (w.get('workspace') or {}).get('name', ''),
                  'monitor': names.get(w.get('monitor'), ''),
                  'at': w.get('at', [0, 0]), 'size': w.get('size', [0, 0]),
-                 'floating': bool(w.get('floating')), 'fullscreen': w.get('fullscreen', 0), 'pid': w.get('pid', 0),
+                 'floating': bool(w.get('floating')), 'fullscreen': _fullscreen_mode(w.get('fullscreen', 0)), 'pid': w.get('pid', 0),
                  'focus': w.get('focusHistoryID', 0)}
-                for w in clients if w.get('mapped')
+                for w in clients if isinstance(w, dict) and w.get('mapped')
             ],
         }
-        live = {w['address'] for w in clients if w.get('mapped')}
+        live = {w.get('address', '') for w in clients if isinstance(w, dict) and w.get('mapped')}
         for key in ('urgent', 'minimized'):
             state[key] = [a for a in state[key] if a in live]
         data.update(urgent=list(state['urgent']), minimized=list(state['minimized']))
         if initial:
             focused = query('activewindow')
             workspace = query('activeworkspace')
-            data.update(hypr=True, workspace=workspace['id'], activeMonitor=workspace.get('monitor', ''),
-                        title=focused.get('title', 'Your desktop'), activeAddress=focused.get('address', ''))
+            devices = query('devices')
+            _cache_keyboards(devices, state)
+            data.update(hypr=True,
+                        activeMonitor=workspace.get('monitor', '') if isinstance(workspace, dict) else '',
+                        title=focused.get('title', 'Your desktop') if isinstance(focused, dict) else 'Your desktop',
+                        activeAddress=focused.get('address', '') if isinstance(focused, dict) else '',
+                        keyboardLayout=_main_keyboard(devices).get('active_keymap', ''))
+            ws_id = workspace.get('id') if isinstance(workspace, dict) else None
+            if ws_id is not None:
+                data['workspace'] = ws_id
         patch(data)
+        return True
 
     while True:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as events:
                 events.connect(str(base / '.socket2.sock'))
                 # Subscribe first so transitions during initialization aren't lost.
-                refresh(initial=True)
+                need_initial = True
+                try:
+                    need_initial = not refresh(initial=True)
+                except (OSError, ValueError, KeyError, TypeError):
+                    patch({'hypr': True})
                 buffer = bytearray()
-                deadline = None
+                deadline = time.monotonic() + 0.05 if need_initial else None
                 while True:
                     timeout = None if deadline is None else max(0, deadline - time.monotonic())
                     if select.select([events], [], [], timeout)[0]:
@@ -208,11 +299,18 @@ def listen(emit):
                         if not chunk:
                             break
                         buffer.extend(chunk)
-                        if _drain_events(buffer, patch, query, state) and deadline is None:
-                            deadline = time.monotonic() + 0.025
+                        try:
+                            if _drain_events(buffer, patch, query, state) and deadline is None:
+                                deadline = time.monotonic() + 0.025
+                        except (OSError, ValueError, KeyError, TypeError):
+                            pass
                     if deadline is not None and time.monotonic() >= deadline:
-                        refresh()
-                        deadline = None
+                        try:
+                            if refresh(initial=need_initial):
+                                need_initial = False
+                            deadline = None
+                        except (OSError, ValueError, KeyError, TypeError):
+                            deadline = time.monotonic() + 0.1
         except (OSError, ValueError, KeyError, TypeError):
             pass
         state.update(new_state())

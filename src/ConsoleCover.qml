@@ -13,21 +13,18 @@ Item {
     // Set by ControllerFocus on the focused delegate.
     property bool controllerFocused: false
     // Only the controller grows a cover; growing under a hovering pointer would move the row under it.
-    readonly property bool wide: controllerFocused && !!entry && !entry.group
+    readonly property bool wide: controllerFocused && wideArt !== ""
     signal activated()
     signal alternate()
     function controllerActivate() { activated(); }
     function controllerAlternate() { alternate(); }
-    readonly property int tint: entry ? Math.abs(entry.title.split("").reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) % 3 : 0
-    readonly property color genFill: [Theme.primaryContainer, Theme.secondaryContainer, Theme.tertiaryContainer][tint]
-    readonly property color genInk: [Theme.onContainer, Theme.onSecondaryContainer, Theme.onTertiaryContainer][tint]
     readonly property string portraitArt: entry ? entry.cover || "" : ""
     readonly property string wideArt: entry ? entry.header || entry.hero || "" : ""
     implicitWidth: wide ? wideWidth : portraitWidth
     width: implicitWidth
     Behavior on width { NumberAnimation { duration: Theme.motion(Theme.durMedium); easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized } }
 
-    Rectangle { anchors.fill: parent; radius: Theme.shapeLg; color: portraitImage.ready || wideImage.ready ? Theme.level(3) : cover.genFill }
+    Rectangle { anchors.fill: parent; radius: Theme.shapeLg; color: Theme.level(3) }
     RoundedImage {
         id: portraitImage
         anchors.fill: parent; radius: Theme.shapeLg
@@ -53,27 +50,18 @@ Item {
         MText { visible: cover.kicker !== ""; text: cover.kicker.toUpperCase(); role: "labelS"; font.letterSpacing: 1.4; font.weight: Font.Bold; color: Theme.primary }
         MText { width: parent.width; text: cover.entry ? cover.entry.title : ""; role: "title"; font.pixelSize: 20; color: "#ffffff" }
     }
-    // Generated cover for art-less entries and groups.
-    Item {
-        anchors.fill: parent
-        visible: !portraitImage.ready && !(cover.wide && wideImage.ready)
-        Glyph { x: 16; y: 16; name: cover.entry && cover.entry.group ? "deployed_code" : "sports_esports"; font.pixelSize: Math.min(40, cover.width * .3); color: cover.genInk }
-        Image {
-            x: 16; y: 16; width: 40; height: 40; visible: status === Image.Ready && !(cover.entry && cover.entry.group)
-            source: cover.entry && cover.entry.icon ? (cover.entry.icon.startsWith("file:") ? cover.entry.icon : Quickshell.iconPath(cover.entry.icon, true)) : ""
-            sourceSize: Qt.size(80, 80); asynchronous: true
-        }
+    // Art for a title without any.
+    GeneratedArt { anchors.fill: parent; radius: Theme.shapeLg; visible: !portraitImage.ready && !(cover.wide && wideImage.ready); entry: cover.entry }
+    // A group has no logo in its art, so its name sits over a fade.
+    Rectangle {
+        visible: !cover.wide && portraitImage.ready && !!cover.entry && !!cover.entry.group
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: parent.height * .5; radius: Theme.shapeLg
+        gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Theme.alpha("#000000", .78) } }
         Column {
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 14 }
-            spacing: 4
-            MText { width: parent.width; text: cover.entry ? cover.entry.title : ""; role: "title"; font.pixelSize: Math.max(15, Math.min(20, cover.width / 7)); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 11; wrapMode: Text.WordWrap; maximumLineCount: 2; color: cover.genInk }
-            MText { width: parent.width; text: cover.entry ? (cover.entry.group ? cover.entry.count + " instances" : cover.entry.source || "") : ""; role: "labelS"; color: Theme.alpha(cover.genInk, .75) }
-        }
-        Rectangle {
-            visible: !!cover.entry && !!cover.entry.group
-            anchors { right: parent.right; top: parent.top; margins: 10 }
-            width: 28; height: 28; radius: 14; color: Theme.alpha(cover.genInk, .16)
-            MText { anchors.centerIn: parent; text: cover.entry && cover.entry.count ? cover.entry.count : ""; role: "label"; font.weight: Font.Bold; color: cover.genInk }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
+            spacing: 2
+            MText { width: parent.width; text: cover.entry ? cover.entry.title : ""; role: "title"; font.weight: Font.Bold; color: "#ffffff"; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10 }
+            MText { text: cover.entry && cover.entry.count ? cover.entry.count + " instances" : ""; role: "labelS"; color: Theme.alpha("#ffffff", .8) }
         }
     }
     Rectangle {

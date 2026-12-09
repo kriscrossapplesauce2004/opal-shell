@@ -234,7 +234,7 @@ class SystemOsk:
         return json.dumps(subset, sort_keys=True, separators=JSON_SEPARATORS)
 
     def publish(self, available, running, detail='', visible=False):
-        emit({'event':'systemOsk','available':bool(available),'running':bool(running),'visible':bool(visible),'detail':detail})
+        emit({'event':'systemOsk','available':bool(available),'running':bool(running),'visible':bool(visible),'detail':detail,'hardware':bool(self.hardware)})
 
     def visible(self):
         commands=[]
@@ -467,7 +467,7 @@ def commands():
             c=json.loads(line); action=c.get('action')
             if action=='preference':
                 key=c.get('key'); value=c.get('value')
-                valid = key=='controllerLayout' and value in ('standard','nintendo') or key=='barStyle' and value in BAR_STYLES or key=='iconStyle' and value in ('raw','squircle','themed') or key=='mode' and value in ('auto','desktop','phone','console') or key in ('palette','wallpaper') and type(value)==int and 0<=value<=3 or key in ('light','dnd','taskbarAutoHide','taskbarLabels','phoneButtons','reduceMotion','taskbarCenter','taskbarClockDate','autoRotate','onboarded','linkEnabled','linkClipboard','linkSession','linkImportKde','quickAccessGuide') and type(value)==bool or key=='glass' and type(value) in (int,float) and .45<=value<=1
+                valid = key=='controllerLayout' and value in ('standard','nintendo') or key=='barStyle' and value in BAR_STYLES or key=='shelfDesign' and value in ('classic','live') or key=='iconStyle' and value in ('raw','squircle','themed') or key=='mode' and value in ('auto','desktop','phone','console') or key in ('palette','wallpaper') and type(value)==int and 0<=value<=3 or key in ('light','dnd','taskbarAutoHide','taskbarLabels','phoneButtons','reduceMotion','taskbarCenter','taskbarClockDate','autoRotate','onboarded','linkEnabled','linkClipboard','linkSession','linkImportKde','quickAccessGuide') and type(value)==bool or key=='glass' and type(value) in (int,float) and .45<=value<=1
                 valid = valid or key=='themeExport' and isinstance(value,list) and all(v in system_tools.TARGETS for v in value) and len(set(value))==len(value)
                 valid = valid or key=='themeSync' and valid_theme_sync(value)
                 valid = valid or key=='schedules' and valid_schedules(value)
@@ -653,7 +653,7 @@ def commands():
             elif action=='game-profile-end': threading.Thread(target=profile_end,daemon=True).start()
             elif action in ('console-enter','console-home','console-release','console-focus','console-close','console-overlay-input'): threading.Thread(target=console_action,args=(c,),daemon=True).start()
             elif action=='game-launch': launch_game(c.get('id'))
-            elif action in ('perf-get','perf-set','perf-copy','game-detail','game-uninstall'):
+            elif action in ('perf-get','perf-set','perf-copy','game-detail','game-uninstall','game-steam'):
                 import game_perf
                 threading.Thread(target=game_perf.dispatch,args=(c,emit,spawn),daemon=True).start()
             elif action=='system-osk' and c.get('verb') in ('show','hide','toggle'):
@@ -668,9 +668,12 @@ def commands():
             elif action=='mute': run('wpctl','set-mute','@DEFAULT_AUDIO_SINK@','toggle')
             elif action=='mic': run('wpctl','set-mute','@DEFAULT_AUDIO_SOURCE@','toggle')
             elif action=='brightness': run('brightnessctl','set',str(max(1,min(100,int(c['value']))))+'%')
+            elif action=='keyboardLight': run('brightnessctl','-d','*kbd_backlight','set',str(max(0,min(100,int(c['value']))))+'%')
             elif action=='wifi': run('nmcli','radio','wifi','off' if c.get('enabled') else 'on')
             elif action=='bluetooth': run('bluetoothctl','power','off' if c.get('enabled') else 'on')
-            elif action=='media' and c.get('verb') in ('play-pause','next','previous'): run('playerctl',c['verb'])
+            elif action=='media' and c.get('verb') in ('play-pause','next','previous'):
+                run('playerctl',c['verb'])
+                threading.Thread(target=media_refresh,daemon=True).start()
             elif action=='profile' and c.get('value') in ('power-saver','balanced','performance'): run('powerprofilesctl','set',c['value'])
             elif isinstance(action,str) and (action.startswith('powerkey-') or action=='switch-user') and POWER_KEY[0]: POWER_KEY[0].handle(c)
             elif action=='screenshot' and GAMESCOPE[0]:
@@ -729,6 +732,10 @@ def commands():
             elif action=='clipboard-open': clipboard_open(c.get('id',''))
             elif action=='clipboard-pause' and type(c.get('paused')) is bool: clipboard.set_paused(c['paused'])
             elif action=='web': spawn(['xdg-open','https://www.google.com/search?q='+__import__('urllib.parse',fromlist=['quote']).quote(str(c.get('text','')))])
+            elif action=='room3d':
+                verb=c.get('verb') if c.get('verb') in ('open','close','toggle') else 'toggle'
+                if shutil.which('hyprctl'):
+                    subprocess.run(['hyprctl','eval',f'if hl.plugin and hl.plugin.hypr3d then hl.plugin.hypr3d.{verb}() end'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
         except Exception as e: emit({'event':'message','text':'That action could not be completed'})
 
 last_cpu=None
@@ -782,14 +789,113 @@ def connected_bluetooth_batteries(rows):
         connected_battery_cache.update(signature=signature, time=now, items=batteries)
     return batteries
 
+# The last answers from the audio and radio tools. See status().
+last_known={}
+def media_refresh():
+    """Publish the track soon after a media command. The player needs a moment to change track."""
+    time.sleep(.25)
+    meta=run('playerctl','metadata','--format','{{title}}\n{{artist}}\n{{mpris:artUrl}}\n{{status}}').splitlines()
+    if len(meta)>3: emit({'event':'status','data':{'track':meta[0],'artist':meta[1],'art':meta[2],'playing':meta[3]=='Playing'}})
+AUDIO_EVENT=re.compile(r"Event '\w+' on (sink|source|server) ")
+OUTPUT_EVENT=re.compile(r"Event '\w+' on server ")
+def audio_fields(volume,output,mic):
+    """Read the speaker and microphone fields from wpctl output."""
+    fields={}
+    # An empty answer means wpctl failed, not that the sound came back on.
+    if volume: fields['muted']='MUTED' in volume
+    if mic: fields['micMuted']='MUTED' in mic
+    try: fields['volume']=round(float(volume.split()[1])*100)
+    except (ValueError,IndexError): pass
+    description=re.search(r'node\.description\s*=\s*"([^"]+)"',output)
+    if description: fields['audioOutput']=description.group(1)
+    return fields
+def audio_snapshot(output_changed):
+    """Read the audio state now. A new default output also clears the cached output name."""
+    if output_changed:
+        with status_cache_lock: status_cache.pop('audioOutput',None)
+    values=status_probe(AUDIO_PROBES)
+    return audio_fields(values['volume'],values['audioOutput'],values['mic'])
+def listen_audio(publish):
+    """Publish speaker and microphone changes when PipeWire reports them. The status poll stays as the fallback."""
+    if not command_available('pactl'): return
+    while True:
+        try:
+            process=subprocess.Popen(['pactl','subscribe'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,preexec_fn=exit_with_parent)
+        except OSError:
+            return
+        descriptor=process.stdout.fileno()
+        last={}
+        while True:
+            chunk=os.read(descriptor,4096)
+            if not chunk: break
+            # One read serves a burst of events.
+            while select.select([descriptor],[],[],.03)[0]:
+                more=os.read(descriptor,4096)
+                if not more: break
+                chunk+=more
+            text=chunk.decode(errors='replace')
+            if not AUDIO_EVENT.search(text): continue
+            fields=audio_snapshot(bool(OUTPUT_EVENT.search(text)))
+            changed={k:v for k,v in fields.items() if last.get(k)!=v}
+            if changed:
+                last.update(changed)
+                publish(changed)
+        process.wait()
+        time.sleep(3)
+def read_percent(value_path,top_path):
+    """Read one sysfs level as a percent, or None when it is not available."""
+    try: return round(int(pathlib.Path(value_path).read_text())/int(pathlib.Path(top_path).read_text())*100)
+    except (OSError,ValueError,ZeroDivisionError): return None
+def read_led(paths):
+    """Return True when one of the LED files is on, or None when no file can be read."""
+    state=None
+    for path in paths:
+        try: state=bool(state) or pathlib.Path(path).read_text().strip()!='0'
+        except OSError: pass
+    return state
+def fast_state(found):
+    """Read the lock keys and the lights from the sysfs paths in found."""
+    state={}
+    caps=read_led(found['caps'])
+    numlock=read_led(found['num'])
+    if caps is not None: state['capsLock']=caps
+    if numlock is not None: state['numLock']=numlock
+    for key,folder in (('brightness',found['backlight']),('keyboardLight',found['keyboardLight'])):
+        if folder:
+            percent=read_percent(folder+'/brightness',folder+'/max_brightness')
+            if percent is not None: state[key]=percent
+    return state
+def find_fast_paths(root='/sys/class'):
+    """Find the sysfs files that fast_state reads."""
+    backlight=sorted(glob.glob(root+'/backlight/*'))
+    keyboard=sorted(glob.glob(root+'/leds/*kbd_backlight'))
+    return {'caps':glob.glob(root+'/leds/input*::capslock/brightness'),'num':glob.glob(root+'/leds/input*::numlock/brightness'),'backlight':backlight[-1] if backlight else '','keyboardLight':keyboard[0] if keyboard else ''}
+def watch_fast_state(publish):
+    """Publish lock key and light changes quickly. These small sysfs reads cost much less than the full status poll."""
+    last={}
+    found=find_fast_paths()
+    tick=0
+    while True:
+        tick+=1
+        # Keyboards can come and go, so look for them again now and then.
+        if tick%25==0: found=find_fast_paths()
+        state=fast_state(found)
+        changed={k:v for k,v in state.items() if last.get(k)!=v}
+        if changed:
+            last.update(changed)
+            publish(changed)
+        time.sleep(.2)
+AUDIO_PROBES=[
+    ('volume',('wpctl','get-volume','@DEFAULT_AUDIO_SINK@'),0),
+    ('audioOutput',('wpctl','inspect','@DEFAULT_AUDIO_SINK@'),10),
+    ('mic',('wpctl','get-volume','@DEFAULT_AUDIO_SOURCE@'),0),
+]
 def status():
     global last_cpu
     # Compositor fields arrive independently from hypr_events, never from this poll.
     s={'volume':0,'muted':False,'network':'Offline','wifi':False,'bluetooth':False,'track':'','artist':'','art':'','playing':False,'battery':-1,'batteries':[],'charging':False,'brightness':-1,'cpu':0,'memory':0,'profile':'','governor':'','uptime':''}
     values=status_probe([
-        ('volume',('wpctl','get-volume','@DEFAULT_AUDIO_SINK@'),0),
-        ('audioOutput',('wpctl','inspect','@DEFAULT_AUDIO_SINK@'),10),
-        ('mic',('wpctl','get-volume','@DEFAULT_AUDIO_SOURCE@'),0),
+        *AUDIO_PROBES,
         ('network',('nmcli','-t','-f','NAME,TYPE','connection','show','--active'),3),
         ('wifi',('nmcli','radio','wifi'),3),
         ('bluetooth',('bluetoothctl','show'),5),
@@ -798,17 +904,16 @@ def status():
         ('upower',('upower','-d'),20),
         ('connectedBluetooth',('bluetoothctl','devices','Connected'),20),
     ])
-    v=values['volume']
-    try: s['volume']=round(float(v.split()[1])*100)
-    except (ValueError,IndexError): pass
-    s['muted']='MUTED' in v
-    description=re.search(r'node\.description\s*=\s*"([^"]+)"',values['audioOutput'])
-    s['audioOutput']=description.group(1) if description else ''
-    s['micMuted']='MUTED' in values['mic']
+    s['audioOutput']='';s['micMuted']=False
     n=values['network']
     s['network']=next((l.rsplit(':',1)[0] for l in n.splitlines() if not l.endswith(':loopback')),'Offline')
-    s['wifi']=values['wifi']=='enabled'
-    s['bluetooth']='Powered: yes' in values['bluetooth']
+    # An empty answer means the tool failed. Keep the last state, so the OSD never reports a false change.
+    last_known.update(audio_fields(values['volume'],values['audioOutput'],values['mic']))
+    if values['wifi']: last_known['wifi']=values['wifi']=='enabled'
+    if values['bluetooth']: last_known['bluetooth']='Powered: yes' in values['bluetooth']
+    # A radio that has not answered yet is left out. A slow start then does not look like someone turning it on.
+    del s['wifi'],s['bluetooth']
+    s.update(last_known)
     meta=values['media'].splitlines()
     if meta:
         for i,k in enumerate(('track','artist','art')):
@@ -817,7 +922,7 @@ def status():
     batteries=merge_batteries(system_batteries(), parse_upower_batteries(values['upower']), connected_bluetooth_batteries(values['connectedBluetooth']))
     s['batteries']=batteries
     s['battery'],s['charging']=primary_battery(batteries)
-    for b in glob.glob('/sys/class/backlight/*'):
+    for b in sorted(glob.glob('/sys/class/backlight/*')):
         try: s['brightness']=round(int(pathlib.Path(b,'brightness').read_text())/int(pathlib.Path(b,'max_brightness').read_text())*100)
         except (OSError,ValueError,ZeroDivisionError): pass
     try:
@@ -1228,6 +1333,8 @@ def library_art():
                 if not appid.isdigit(): return
                 name=path_entry.name.rsplit('.',1)[0].lower()
                 kind='cover' if '600x900' in name or 'library_capsule' in name else 'hero' if 'library_hero' in name and 'blur' not in name else 'header' if 'library_header' in name or name=='header' else 'logo' if name=='logo' else None
+                # Steam keeps the small square game icon as a hash-named JPEG beside the app folder's artwork.
+                if kind is None and len(name)==40 and all(c in '0123456789abcdef' for c in name) and path_entry.name.lower().endswith('.jpg'): kind='icon'
                 if kind: result.setdefault(appid,{})[kind]=pathlib.Path(path_entry.path).resolve().as_uri()
             directories=[]
             with os.scandir(base) as entries:
@@ -1754,6 +1861,9 @@ def main():
                 snap_seq[0]+=1
                 threading.Thread(target=snap_preview,args=(drag if drag.get('kind')=='zone' else {'zone':''},snap_seq[0]),daemon=True).start()
     if not GAMESCOPE[0]: threading.Thread(target=listen_hyprland, args=(compositor_emit,), daemon=True).start()
+    publish_status=lambda data: emit({'event':'status','data':data})
+    threading.Thread(target=listen_audio,args=(publish_status,),daemon=True).start()
+    threading.Thread(target=watch_fast_state,args=(publish_status,),daemon=True).start()
     last_published={}
     last_load={}
     last_load_time=float('-inf')

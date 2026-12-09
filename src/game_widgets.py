@@ -153,8 +153,16 @@ def prism_instances(roots=None):
                 pass
             mods_dir = next((d for d in (folder / 'minecraft/mods', folder / '.minecraft/mods') if d.is_dir()), None)
             mods = len(list(mods_dir.glob('*.jar'))) if mods_dir else 0
+            game_dir = next((d for d in (folder / 'minecraft', folder / '.minecraft') if d.is_dir()), None)
+            worlds = sum(1 for d in (game_dir / 'saves').glob('*') if d.is_dir()) if game_dir else 0
+            shots = []
+            if game_dir:
+                for path in (game_dir / 'screenshots').glob('*.png'):
+                    try: shots.append({'id': 'prism:' + folder.name, 'path': str(path), 'time': int(path.stat().st_mtime)})
+                    except OSError: continue
+                shots.sort(key=lambda s: -s['time'])
             out.append({'id': 'prism:' + folder.name, 'title': values.get('name', folder.name), 'version': version, 'loader': loader,
-                        'mods': mods, 'modsPath': str(mods_dir or folder), 'seconds': _int(values.get('totalTimePlayed', '0')),
+                        'mods': mods, 'worlds': worlds, 'shots': shots[:12], 'modsPath': str(mods_dir or folder), 'seconds': _int(values.get('totalTimePlayed', '0')),
                         'lastPlayed': _int(values.get('lastLaunchTime', '0')) // 1000})
     out.sort(key=lambda i: (-i['lastPlayed'], i['title'].lower()))
     return out
@@ -163,4 +171,5 @@ def prism_instances(roots=None):
 def snapshot(root=None):
     """Everything the widgets show, in one event."""
     return {'event': 'gameWidgets', 'updates': steam_updates(root), 'storage': storage(root),
-            'captures': captures(root), 'instances': prism_instances()}
+            'captures': captures(root), 'instances': prism_instances(),
+            'playtime': {'steam:' + appid: minutes for appid, minutes in playtimes(root).items()}}

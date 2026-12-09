@@ -7,7 +7,7 @@ import Quickshell.Wayland
 Scope {
     id: h
     property var prefs: ({mode:"desktop", palette:0, light:false, glass:0.78, favorites:[], recent:[], wallpaper:0, wallpaperPath:"", wallpaperFit:"crop", wallpaperDim:.15, desktopWidgets:true, resumeSuggestions:true, dynamicColors:false, dynamicPalette:{}, colorScheme:"scheme-tonal-spot"})
-    property var status: ({workspace:1, workspaces:[], windows:[], title:"Your desktop", volume:0, muted:false, network:"Connecting…", wifi:false, bluetooth:false, track:"", artist:"", art:"", playing:false, battery:-1, batteries:[], charging:false, brightness:-1, uptime:"", profile:"", governor:"", hypr:false})
+    property var status: ({workspace:1, workspaces:[], windows:[], title:"Your desktop", volume:0, muted:false, network:"Connecting…", track:"", artist:"", art:"", playing:false, battery:-1, batteries:[], charging:false, brightness:-1, uptime:"", profile:"", governor:"", hypr:false})
     // CPU and memory arrive in their own 'load' event, so status stays quiet between real changes.
     property var load: ({cpu:0, memory:0})
     function sameValue(a,b) { return a===b || JSON.stringify(a)===JSON.stringify(b); }
@@ -108,6 +108,8 @@ Scope {
     // Wheel input changes the volume but does not open the drawer.
     function audioScroll(steps,screen) {osdScreen=screen||chooseScreen();volume(Math.max(0,Math.min(100,status.volume+steps*2)));}
     property string page: ""
+    // A 3D world is open. The flat bars stay out of it.
+    property bool immersive: false
     // The old convergence page now lives in Settings → Displays.
     onPageChanged:{if(page==="convergence"){settingsSection="displays";page="settings";return;}
         // The old "Make it yours" panel repeated Settings, so its callers land on Wallpaper & style.
@@ -153,6 +155,8 @@ Scope {
     property bool systemOskRunning:false
     property bool systemOskVisible:false
     property string systemOskDetail:""
+    // A hardware keyboard is connected, so touch keyboards stay closed.
+    property bool hardwareKeyboard:false
     readonly property bool systemOskReady:systemOskAvailable&&systemOskRunning
     property var clipboardItems: []
     property bool clipboardPaused: false
@@ -238,6 +242,12 @@ Scope {
     function launchGame(game) { if(!game)return; command({action:"game-launch",id:game.id}); close(); }
     // A game's windows: by window class, or under gamescope by the Steam app id the bridge read from the game's process.
     function windowOfGame(w,game) { return !!game.windowClass&&(w.className||"").toLowerCase().startsWith(game.windowClass.toLowerCase())||w.appid!==undefined&&game.id==="steam:"+w.appid; }
+    // Native ports often use the game name as the window class, not steam_app_<id>; the class or the title then finds the game.
+    function gameForWindow(w) {
+        const squash=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+        const cls=squash(w.className),title=String(w.title||"").toLowerCase().trim();
+        return games.find(g=>windowOfGame(w,g))||games.find(g=>squash(g.title)===cls||String(g.title||"").toLowerCase()===title)||null;
+    }
     function gameRunning(game) { return !!game&&windows.some(w=>windowOfGame(w,game)); }
     function gameWindows(game) { return !game ? [] : windows.filter(w=>windowOfGame(w,game)); }
     function pinGame(game) { const pins=(prefs.gamePins||[]).slice();const i=pins.indexOf(game.id);if(i>=0)pins.splice(i,1);else pins.unshift(game.id);set("gamePins",pins); }
@@ -279,13 +289,19 @@ Scope {
     // Without grim or a quick answer the studio still opens, over the live screen.
     Timer { id: captureFallback; interval: 900; onTriggered: if (Hub.captureWanted) { Hub.captureWanted = false; Hub.captureOpen = true; } }
     property string osd: ""
+    // The kind of OSD that shows. OsdState describes each kind.
+    property string osdKind: "volume"
     property var osdScreen:null
     property bool osdHovered:false
-    function showVolumeOsd() {
+    // True after the first status from the backend, so startup values never open an OSD.
+    property bool statusReady:false
+    function showOsd(kind) {
         if(!osdScreen)osdScreen=chooseScreen();
-        osd=status.muted ? "Muted" : "Volume";
+        osdKind=kind;
+        osd=kind;
         osdTimer.restart();
     }
+    function showVolumeOsd() {showOsd("volume");}
     property int focusSeconds: 25*60
     property bool focusRunning: false
     property bool preferencesLoaded: false
@@ -477,9 +493,50 @@ Scope {
     }
     property string launcherSection: "apps"
     property string mobileTab: "home"
-    // Phone drawer handoff: the embedded home passes drag progress to the overlay, and asks for search focus.
-    property real drawerHandoff: 0
+    // The touch launcher is the only app drawer. A home swipe or the nav pill sends the finger position here; -1 means no drag.
+    property real drawerDrag: -1
     property bool drawerSearch: false
+    signal drawerReleased(bool open, real velocityY)
+    function dragDrawer(progress, screen) {
+        const p = Math.max(0, Math.min(1, progress));
+        if (page !== "launcher") { if (screen) targetScreen = screen; mobileTab = "apps"; drawerDrag = p; page = "launcher"; }
+        else drawerDrag = p;
+    }
+    function releaseDrawer(open, velocityY) {
+        if (drawerDrag < 0) return;
+        drawerDrag = -1;
+        drawerReleased(open, velocityY || 0);
+    }
+    function openDrawer(screen, search) {
+        if (screen) targetScreen = screen;
+        drawerDrag = -1; drawerSearch = !!search; mobileTab = "apps"; page = "launcher";
+    }
+    // Shade drag state for finger-tracking pull-down and swipe-up dismiss.
+    property var shadeDrag: null
+    property real shadeSettleSpeed: 0
+    function beginShadeDrag(targetPage, screen, initialProgress, dismissing) {
+        if (screen) targetScreen = screen;
+        shadeSettleSpeed = 0;
+        const p = Math.max(0, Math.min(1, initialProgress === undefined ? 0 : initialProgress));
+        shadeDrag = {page: targetPage, progress: p, active: true, dismissing: !!dismissing};
+        if (targetPage && page !== targetPage) page = targetPage;
+    }
+    function moveShadeDrag(progress) {
+        if (!shadeDrag) return;
+        const p = Math.max(0, Math.min(1, progress));
+        shadeDrag = {page: shadeDrag.page, progress: p, active: true, dismissing: shadeDrag.dismissing};
+    }
+    function endShadeDrag(open, speedPxPerSec) {
+        if (!shadeDrag) return;
+        const targetPage = shadeDrag.page;
+        shadeSettleSpeed = Math.max(0, Number(speedPxPerSec || 0));
+        shadeDrag = null;
+        if (open) {
+            if (targetPage && page !== targetPage) page = targetPage;
+        } else if (page === "controls" || page === "notifications" || page === "clock") {
+            page = "";
+        }
+    }
     // Resource telemetry changes frequently; compositor topology does not. Keep
     // the latter on its own properties so every CPU tick does not rebuild the
     // taskbar's complete window grouping model.
@@ -563,8 +620,10 @@ Scope {
         favoriteApps.forEach(app => addGroup(app.id,app,app.name,app.icon));
         windows.forEach(w => {
             const app=appForWindow(w);
-            const key=app ? app.id : w.className;
-            const group=addGroup(key,app,app ? app.name : w.className||w.title,app ? app.icon : "application-x-executable");
+            // A window with no app entry can still be a known game; else it gets no theme icon, so the dock draws a glyph and not a broken-icon box.
+            const game=app ? null : gameForWindow(w);
+            const key=app ? app.id : game ? game.id : w.className;
+            const group=addGroup(key,app,app ? app.name : game ? game.title : w.title||w.className,app ? app.icon : game ? game.icon||game.cover||"" : "");
             group.windows.push(w);
         });
         const order=prefs.taskbarOrder||[];
@@ -861,17 +920,25 @@ Scope {
                     if(e.event === "status") {
                         // Partial deltas: only skip when every field present is unchanged.
                         if(Object.keys(e.data).some(k=>!h.sameValue(e.data[k],h.status[k]))) {
-                            if (h.preferencesLoaded && ((e.data.volume!==undefined && e.data.volume!==h.status.volume) || (e.data.muted!==undefined && e.data.muted!==h.status.muted))) { h.osdScreen=h.chooseScreen();h.showVolumeOsd(); }
                             h.status=Object.assign({},h.status,e.data);
                         }
+                        if(e.data.network!==undefined)h.statusReady=true;
                     } else if(e.event === "load") {
                         if(Object.keys(e.data).some(k=>!h.sameValue(e.data[k],h.load[k]))) h.load=Object.assign({},h.load,e.data);
                     } else if(e.event === "compositor") {
-                        if (e.data.hypr !== undefined) h.compositorActive=!!e.data.hypr||!!e.data.gamescope;
-                        if (e.data.windows !== undefined) h.compositorWindows=e.data.windows;
+                        if (e.data.hypr !== undefined) {
+                            const active=!!e.data.hypr||!!e.data.gamescope;
+                            if(active!==h.compositorActive)h.compositorActive=active;
+                        }
+                        if (e.data.windows !== undefined && !h.sameValue(e.data.windows,h.compositorWindows)) h.compositorWindows=e.data.windows;
                         // A title patch edits one window without a full refresh.
-                        if (e.data.windowTitle) h.compositorWindows=h.compositorWindows.map(w=>w.address===e.data.windowTitle.address ? Object.assign({},w,{title:e.data.windowTitle.title}) : w);
-                        h.status=Object.assign({},h.status,e.data);
+                        if (e.data.windowTitle) {
+                            const wt=e.data.windowTitle;
+                            if(h.compositorWindows.some(w=>w.address===wt.address&&w.title!==wt.title))
+                                h.compositorWindows=h.compositorWindows.map(w=>w.address===wt.address ? Object.assign({},w,{title:wt.title}) : w);
+                        }
+                        if(Object.keys(e.data).some(k=>!h.sameValue(e.data[k],h.status[k])))
+                            h.status=Object.assign({},h.status,e.data);
                     } else if(e.event === "preferences") {
                         const first=!h.preferencesLoaded;
                         h.prefs=e.data;
@@ -902,7 +969,7 @@ Scope {
                     else if(e.event === "lock") h.lock();
                     else if(e.event === "unlock") h.locked=false;
                     else if(e.event === "controller") { h.controller=e.connected;h.controllerName=e.name||""; }
-                    else if(e.event === "systemOsk") {h.systemOskAvailable=!!e.available;h.systemOskRunning=!!e.running;h.systemOskVisible=!!e.visible;h.systemOskDetail=e.detail||"";}
+                    else if(e.event === "systemOsk") {h.systemOskAvailable=!!e.available;h.systemOskRunning=!!e.running;h.systemOskVisible=!!e.visible;h.systemOskDetail=e.detail||"";h.hardwareKeyboard=!!e.hardware;}
                     else if(e.event === "libraryArt") h.gameArt=e.data;
                     else if(e.event === "gameLibrary") h.games=e.data;
                     else if(e.event === "link") {h.linkStatus=e.status||"off";h.linkDetail=e.detail||"";h.linkDevices=e.devices||[];if(h.linkPairRequest&&!h.linkDevices.some(d=>d.id===h.linkPairRequest.id&&d.pairRequested))h.linkPairRequest=null;}

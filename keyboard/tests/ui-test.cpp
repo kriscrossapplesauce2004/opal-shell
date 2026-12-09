@@ -507,6 +507,61 @@ private slots:
         sequence.release(1, center(s), window).commit();
         QTRY_COMPARE_WITH_TIMEOUT(editor->property("text").toString(), QString("as"), 1000);
     }
+    void liveResizeKeepsKeysVisibleAndScales() {
+        const auto defaultDeckH = deck->height();
+        const auto defaultKeyH = key("q")->height();
+        useTool("resize");
+        QTRY_VERIFY(item("resizeOverlay") && item("resizeOverlay")->isVisible());
+        QVERIFY(item("resizeTopHandle") && item("resizeBottomHandle"));
+        // Keys remain visible underneath the live resize overlay.
+        QVERIFY(key("q") && key("q")->isVisible());
+        QMetaObject::invokeMethod(deck, "setHeightScale", Q_ARG(QVariant, 1.22));
+        QTest::qWait(60);
+        QVERIFY(deck->height() > defaultDeckH + 20);
+        QVERIFY(key("q")->height() > defaultKeyH + 8);
+        const auto tallDeckH = deck->height();
+        QMetaObject::invokeMethod(deck, "setBottomOffset", Q_ARG(QVariant, 36));
+        QTest::qWait(60);
+        QVERIFY(deck->height() >= tallDeckH + 30);
+        tap("__resize-reset");
+        QTest::qWait(60);
+        QCOMPARE(qRound(deck->height()), qRound(defaultDeckH));
+        tap("__keys");
+        QTRY_VERIFY(!item("resizeOverlay"));
+    }
+    void glideTypingAndAutocorrectUndo() {
+        auto *tKey = key("t"); auto *hKey = key("h"); auto *eKey = key("e");
+        QVERIFY(tKey && hKey && eKey);
+        const QPoint p0 = center(tKey), p1 = center(hKey), p2 = center(eKey);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, p0);
+        for (int step = 1; step <= 4; ++step) QTest::mouseMove(window, p0 + (p1 - p0) * step / 4);
+        for (int step = 1; step <= 4; ++step) QTest::mouseMove(window, p1 + (p2 - p1) * step / 4);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, p2);
+        QCoreApplication::processEvents();
+        QCOMPARE(editor->property("text").toString(), QString("the "));
+
+        editor->setProperty("text", ""); editor->setProperty("cursorPosition", 0);
+        typeWord("teh");
+        QTRY_VERIFY(suggestions->autoCorrectReady());
+        tap(" ");
+        QCOMPARE(editor->property("text").toString(), QString("the "));
+        QVERIFY(item("undoChip") && item("undoChip")->isVisible());
+        tap("⌫");
+        QCOMPARE(editor->property("text").toString(), QString("teh "));
+    }
+    void quickCursorButtonAndMultilingualLayouts() {
+        QVERIFY(key("__edit") && key("__edit")->isVisible());
+        tap("__edit");
+        QTRY_VERIFY(key("__select") && key("__select")->width() > 20);
+        tap("__keys");
+        QTRY_VERIFY(key("q") && key("q")->width() > 20);
+        useTool("languages");
+        tap("__lang-es");
+        QTRY_VERIFY(key("ñ") && key("ñ")->width() > 15);
+        useTool("languages");
+        tap("__lang-en");
+        QTRY_VERIFY(key("q") && key("q")->width() > 20);
+    }
 };
 QTEST_MAIN(KeyboardUiTest)
 #include "ui-test.moc"

@@ -7,6 +7,7 @@ SUBMAP = 'opal-power'
 RESUME_GRACE = 1.5
 # Seconds before an open menu's key grab is dropped anyway.
 GRAB_LIMIT = 90
+MACHINE_INFO = '/etc/machine-info'
 # Catalogue ids the menu may hold. Kept in step with PowerKey.qml.
 ACTIONS = ('sleep', 'power', 'lock', 'switch-user', 'displays', 'contacts', 'media', 'flashlight', 'rotation-lock', 'airplane', 'dnd',
            'hotspot', 'keep-awake', 'screenshot', 'record', 'camera', 'assistant', 'search', 'notifications', 'quick-settings', 'clipboard',
@@ -89,6 +90,9 @@ def chassis(runner=subprocess.run):
     """handset, tablet, laptop, desktop, ... from the device tree, systemd or DMI."""
     dt = _read('/sys/firmware/devicetree/base/chassis-type')
     if dt: return dt
+    # Read machine-info directly too, because a system without systemd as init has no hostnamed.
+    info = re.search(r'^CHASSIS=["\']?([a-z-]+)', _read(MACHINE_INFO), re.M)
+    if info: return info.group(1)
     try:
         out = runner(['hostnamectl', 'chassis'], capture_output=True, text=True, timeout=3).stdout.strip()
         if out: return out

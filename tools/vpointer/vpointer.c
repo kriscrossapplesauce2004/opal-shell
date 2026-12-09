@@ -1,5 +1,5 @@
 // Test pointer for nested sessions: reads commands from stdin and plays them through wlr-virtual-pointer.
-// Commands: "move X Y W H" (absolute, in a W×H extent), "glide X Y W H STEPS" (from the last point), "down", "up", "scroll DY" (wheel pixels, positive is down), "sleep MS".
+// Commands: "rel DX DY" (relative, as a real mouse moves), "move X Y W H" (absolute, in a W×H extent), "glide X Y W H STEPS" (from the last point), "down", "up", "rdown", "rup" (right button), "scroll DY" (wheel pixels, positive is down), "sleep MS".
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +9,7 @@
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
 
 #define BTN_LEFT 0x110
+#define BTN_RIGHT 0x111
 
 static struct wl_seat* seat;
 static struct zwlr_virtual_pointer_manager_v1* manager;
@@ -40,7 +41,10 @@ int main(void) {
     double lx = 0, ly = 0;
     while (fgets(line, sizeof line, stdin)) {
         double x, y, w, h; int steps, ms;
-        if (sscanf(line, "move %lf %lf %lf %lf", &x, &y, &w, &h) == 4) {
+        if (sscanf(line, "rel %lf %lf", &x, &y) == 2) {
+            zwlr_virtual_pointer_v1_motion(pointer, now_ms(), wl_fixed_from_double(x), wl_fixed_from_double(y));
+            zwlr_virtual_pointer_v1_frame(pointer);
+        } else if (sscanf(line, "move %lf %lf %lf %lf", &x, &y, &w, &h) == 4) {
             zwlr_virtual_pointer_v1_motion_absolute(pointer, now_ms(), (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h);
             zwlr_virtual_pointer_v1_frame(pointer);
             lx = x; ly = y;
@@ -53,6 +57,10 @@ int main(void) {
                 usleep(12000);
             }
             lx = x; ly = y;
+        } else if (!strncmp(line, "rdown", 5) || !strncmp(line, "rup", 3)) {
+            zwlr_virtual_pointer_v1_button(pointer, now_ms(), BTN_RIGHT, line[1] == 'd' ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+            zwlr_virtual_pointer_v1_frame(pointer);
+            wl_display_roundtrip(display);
         } else if (!strncmp(line, "down", 4) || !strncmp(line, "up", 2)) {
             zwlr_virtual_pointer_v1_button(pointer, now_ms(), BTN_LEFT, line[0] == 'd' ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
             zwlr_virtual_pointer_v1_frame(pointer);

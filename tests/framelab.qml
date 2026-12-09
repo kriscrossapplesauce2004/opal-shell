@@ -129,7 +129,7 @@ ShellRoot {
 
     Component { id: qsView; Rectangle { anchors.fill: parent; color: Opal.Theme.level(2); radius: 32; Opal.QuickSettings { anchors.fill: parent } } }
     Component { id: startView; Item { anchors.fill: parent
-        Opal.Surface { x: 18; y: parent.height - height - 72; width: Math.min(760, parent.width - 36); height: Math.min(620, parent.height - 88); radius: 28
+        Opal.Surface { x: 18; y: parent.height - height - 72; width: Math.min(1040, parent.width - 36); height: Math.min(680, parent.height - 88); radius: 36
             Opal.StartMenu { anchors.fill: parent } } } }
     Component { id: launcherView; Opal.Launcher { anchors.fill: parent } }
     Component { id: notesView; Rectangle { anchors.fill: parent; color: Opal.Theme.level(2); radius: 32; Opal.NotificationSheet { anchors.fill: parent } } }

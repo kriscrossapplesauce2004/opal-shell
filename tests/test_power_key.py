@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
 import power_key
 from power_key import PowerKey, valid_preference, parse_vcards, load_contacts, layout
@@ -127,6 +128,27 @@ class Keys(unittest.TestCase):
         key, _, calls, *_ = service()
         key.grab(True); key.grab(False)
         self.assertEqual(calls[-2:], [['hyprctl', 'eval', 'hl.dispatch(hl.dsp.submap("opal-power"))'], ['hyprctl', 'eval', 'hl.dispatch(hl.dsp.submap("reset"))']])
+
+
+class Chassis(unittest.TestCase):
+    def fake(self, files, hostnamectl=''):
+        def runner(*a, **k):
+            if not hostnamectl: raise OSError('no systemd')
+            return subprocess.CompletedProcess(a, 0, hostnamectl + '\n', '')
+        read = lambda path: files.get(str(path), '')
+        with unittest.mock.patch.object(power_key, '_read', read):
+            return power_key.chassis(runner)
+
+    def test_machine_info_without_systemd(self):
+        self.assertEqual(self.fake({power_key.MACHINE_INFO: 'PRETTY_HOSTNAME=x\nCHASSIS=handset'}), 'handset')
+        self.assertEqual(self.fake({power_key.MACHINE_INFO: 'CHASSIS="tablet"\n'}), 'tablet')
+
+    def test_device_tree_wins_and_fallbacks(self):
+        dt = '/sys/firmware/devicetree/base/chassis-type'
+        self.assertEqual(self.fake({dt: 'handset', power_key.MACHINE_INFO: 'CHASSIS=laptop'}), 'handset')
+        self.assertEqual(self.fake({}, hostnamectl='laptop'), 'laptop')
+        self.assertEqual(self.fake({'/sys/class/dmi/id/chassis_type': '8'}), 'handset')
+        self.assertEqual(self.fake({}), '')
 
 
 class Ownership(unittest.TestCase):

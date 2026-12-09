@@ -58,6 +58,14 @@ class SmartBackTests(unittest.TestCase):
         self.assertEqual(plan, {'op': 'shortcut', 'mods': ['ALT'], 'key': 'Left', 'address': '0x30'})
         self.assertEqual(act.shortcuts, [(['ALT'], 'Left', '0x30')])
 
+    def test_opal_browser_sends_alt_left(self):
+        clients = [{'address': '0x31', 'class': 'dev.opal.Browser', 'title': 'Opal Browser', 'floating': False, 'focusHistoryID': 0, 'workspace': {'id': 1}}]
+        act = FakeActions(clients)
+        wd = FakeWaydroid()
+        plan = smart_back.execute_back(actions=act, waydroid=wd)
+        self.assertEqual(plan, {'op': 'shortcut', 'mods': ['ALT'], 'key': 'Left', 'address': '0x31'})
+        self.assertEqual(act.shortcuts, [(['ALT'], 'Left', '0x31')])
+
     def test_fallback_focuses_previous_mru_window(self):
         clients = [
             {'address': '0x40', 'class': 'kitty', 'title': 'Terminal', 'floating': False, 'focusHistoryID': 0, 'workspace': {'id': 1}},

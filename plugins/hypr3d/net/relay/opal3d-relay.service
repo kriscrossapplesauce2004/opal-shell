@@ -1,0 +1,30 @@
+[Unit]
+Description=Opal 3D relay: forwards encrypted game packets it cannot read
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=+/bin/sh -c 'iptables -C INPUT -p udp --dport 47373 -m comment --comment opal3d-relay -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p udp --dport 47373 -m comment --comment opal3d-relay -j ACCEPT'
+ExecStart=/usr/local/bin/opal3d-relay --port 47373 --token-file ${CREDENTIALS_DIRECTORY}/token
+ExecStopPost=+/bin/sh -c 'iptables -D INPUT -p udp --dport 47373 -m comment --comment opal3d-relay -j ACCEPT 2>/dev/null || true'
+LoadCredential=token:/etc/opal3d-relay/token
+Restart=on-failure
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+MemoryMax=64M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

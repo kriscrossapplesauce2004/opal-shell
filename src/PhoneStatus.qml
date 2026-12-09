@@ -11,6 +11,9 @@ Item {
     // Tablet: a slim bar with smaller type and icons, spread a little wider.
     readonly property bool compact:!!output&&PhoneState.isTablet(output)
     readonly property int iconSize:compact ? 14 : 16
+    // A notch in the bar: the activity pill shows small icons only and stays to the left of the notch.
+    readonly property var cutout:PhoneState.cutoutFor(output)
+    readonly property bool notched:!!cutout&&cutout.height>0
     implicitHeight:compact ? 34 : 48
     readonly property string timeText:Qt.formatDateTime(Hub.now,"HH:mm")
     readonly property string clockTooltip:Qt.formatDateTime(Hub.now,"dddd, d MMMM")+" · tap for notifications"
@@ -20,9 +23,30 @@ Item {
     readonly property string batteryText:shownStatus.battery>=0 ? (shownStatus.charging ? "+ " : "")+shownStatus.battery+"%" : ""
     readonly property string networkTooltip:"Quick Settings · "+(shownStatus.network||"Offline")+(shownStatus.charging ? " · Charging" : "")
     function show(page) {if(output)Hub.targetScreen=output;Hub.toggle(page);}
+    function dragPage(xPos) {
+        const isDesktopOrTablet=bar.compact||!output||Hub.layoutFor(output.width,output.height,output.name)!=="phone";
+        return isDesktopOrTablet&&xPos<bar.width/2 ? "notifications" : "controls";
+    }
     Timer {id:statusFrame;interval:16;repeat:false;onTriggered:bar.shownStatus=Hub.status}
     Connections {target:Hub;function onStatusChanged(){if(!statusFrame.running)statusFrame.start();}}
-    DragHandler {target:null;yAxis.enabled:true;xAxis.enabled:false;onActiveChanged:if(!active&&translation.y>24)bar.show("controls")}
+    DragHandler {
+        id:pullDown
+        enabled:Hub.page===""
+        target:null;yAxis.enabled:true;xAxis.enabled:false;dragThreshold:12
+        readonly property real span:Math.max(240,bar.output ? bar.output.height*.45 : 320)
+        onActiveChanged:{
+            if(active){
+                const startX=centroid.pressPosition ? centroid.pressPosition.x : centroid.position.x;
+                Hub.beginShadeDrag(bar.dragPage(startX),bar.output,0,false);
+            } else if(Hub.shadeDrag&&!Hub.shadeDrag.dismissing){
+                const p=Math.max(0,Math.min(1,translation.y/span));
+                const vy=centroid.velocity.y;
+                const open=vy<-250 ? false : (p>0.25||vy>500);
+                Hub.endShadeDrag(open,vy);
+            }
+        }
+        onTranslationChanged:if(active&&Hub.shadeDrag&&!Hub.shadeDrag.dismissing)Hub.moveShadeDrag(Math.max(0,Math.min(1,translation.y/span)))
+    }
     // Pointer hover lights a soft pill behind the half of the bar that a click opens.
     Rectangle {
         visible:bar.compact;opacity:leftHalf.containsMouse ? 1 : 0;Behavior on opacity {NumberAnimation {duration:Theme.motion(120)}}
@@ -34,6 +58,7 @@ Item {
     }
     // Pixel status bar: the time and alerts on the left, plain system icons on the right. Each half is a tap target.
     RowLayout {
+        id:statusRow
         anchors.fill:parent;anchors.leftMargin:bar.compact ? 28 : 22;anchors.rightMargin:bar.compact ? 26 : 20;spacing:bar.compact ? 12 : 8
         MText {text:bar.timeText;font.pixelSize:bar.compact ? 13 : 15;font.weight:Font.Medium;font.letterSpacing:bar.compact ? .4 : 0}
         Glyph {visible:Hub.unread>0;name:"notifications";font.pixelSize:15;color:Theme.subtext}
@@ -70,12 +95,15 @@ Item {
     // Live activities: the same segmented pill as the Shelf, smaller. Tap a segment to open the shade with that card on top.
     ActivitySegments {
         id:activityPill
-        visible:Activities.list.length>0&&!Activities.off
-        size:bar.compact ? 24 : 28
-        maxSegments:Activities.calm ? 2 : 3
+        // Next to a notch, show the pill only when it fits between the clock and the notch.
+        readonly property real notchRoom:bar.notched ? bar.cutout.x-8-(statusRow.x+pillSlot.x) : Infinity
+        visible:Activities.list.length>0&&!Activities.off&&width<=notchRoom
+        size:bar.compact||bar.notched ? 24 : 28
+        iconsOnly:bar.notched
+        maxSegments:bar.notched||Activities.calm ? 2 : 3
         maxLabel:bar.width*.22
         fill:Theme.alpha(Theme.text,.10)
-        x:Math.max(10,Math.min(pillSlot.mapToItem(bar,0,0).x,bar.width-width-10))
+        x:bar.notched ? statusRow.x+pillSlot.x : Math.max(10,Math.min(pillSlot.mapToItem(bar,0,0).x,bar.width-width-10))
         y:(bar.height-height)/2
         onPicked:a=>Activities.show(a,bar.output)
     }

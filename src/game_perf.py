@@ -221,6 +221,12 @@ def dispatch(command, emit, spawn=None, sysfs='/sys'):
             if not match: raise ValueError('Uninstall this game from its own launcher')
             if not shutil.which('steam'): raise ValueError('steam is not installed')
             if spawn: spawn(['steam', 'steam://uninstall/' + match.group(1)])
+        elif action == 'game-steam':
+            game_id, verb = command.get('id'), command.get('verb')
+            match = re.fullmatch(r'steam:(\d+)', game_id) if isinstance(game_id, str) else None
+            if not match or verb not in ('validate', 'gameproperties'): raise ValueError('Steam cannot do that for this game')
+            if not shutil.which('steam'): raise ValueError('steam is not installed')
+            if spawn: spawn(['steam', 'steam://%s/%s' % (verb, match.group(1))])
         elif action == 'game-detail':
             import game_stats
             emit(dict(game_stats.detail(command.get('id')), event='gameDetail'))

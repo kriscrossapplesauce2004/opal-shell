@@ -15,6 +15,8 @@ Item {
     property bool tabHints: false
     property var extraHints: []
     property real hintMargin: 16
+    // Distance of the hint bar from the right edge. A negative value centres it.
+    property real hintRight: -1
     property bool textKeyboard: true
     // Start on a text field when the surface has one, as the lock screen and polkit do.
     property bool preferText: false
@@ -238,7 +240,8 @@ Item {
                 const top = p.originY || 0;
                 const max = Math.max(top, top + p.contentHeight - p.height);
                 let target = p.contentY;
-                if (r.y < p.contentY + margin) target = r.y - margin;
+                const inset = p.controllerTopInset || 0;
+                if (r.y < p.contentY + margin + inset) target = r.y - margin - inset;
                 else if (r.y + item.height > p.contentY + p.height - margin) target = r.y + item.height + margin - p.height;
                 target = Math.max(top, Math.min(max, target));
                 if (Math.abs(target - p.contentY) > 1) { p.cancelFlick(); glide(p, "contentY", target); }
@@ -324,7 +327,9 @@ Item {
     // Hint bar.
     ControllerHints {
         visible: cf.hintsVisible
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenter: cf.hintRight < 0 ? parent.horizontalCenter : undefined
+        anchors.right: cf.hintRight < 0 ? undefined : parent.right
+        anchors.rightMargin: Math.max(0, cf.hintRight)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: cf.hintMargin
         items: {

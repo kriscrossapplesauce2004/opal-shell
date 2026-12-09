@@ -21,7 +21,7 @@ Item {
             text: Qt.formatDateTime(Hub.now, "HH:mm")
             font.pixelSize: Math.min(180, ambient.width * .28)
             font.weight: Font.Light
-            font.variableAxes: ({"wdth": 100, "ROND": 100})
+            font.variableAxes: ({"wdth": 100, "ROND": 0})
             font.features: {"tnum": 1}
             color: Qt.rgba(1, 1, 1, .5)
         }

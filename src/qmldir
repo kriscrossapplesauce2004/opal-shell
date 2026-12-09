@@ -50,9 +50,11 @@ DockWelcomeWindow 1.0 DockWelcomeWindow.qml
 QuickTile 1.0 QuickTile.qml
 SearchKeyboard 1.0 SearchKeyboard.qml
 Surface 1.0 Surface.qml
-VolumeOsd 1.0 VolumeOsd.qml
+OsdCard 1.0 OsdCard.qml
+singleton OsdState 1.0 OsdState.qml
 Taskbar 1.0 Taskbar.qml
 DesktopShelf 1.0 DesktopShelf.qml
+LiveShelf 1.0 LiveShelf.qml
 TaskbarContextWindow 1.0 TaskbarContextWindow.qml
 TaskStrip 1.0 TaskStrip.qml
 KeyedListModel 1.0 KeyedListModel.qml
@@ -142,7 +144,10 @@ ControllerHints 1.0 ControllerHints.qml
 QaRow 1.0 QaRow.qml
 QuickAccess 1.0 QuickAccess.qml
 RoundedImage 1.0 RoundedImage.qml
-GameDetail 1.0 GameDetail.qml
+GamePage 1.0 GamePage.qml
+GameLogo 1.0 GameLogo.qml
+GeneratedArt 1.0 GeneratedArt.qml
+ProfileChoices 1.0 ProfileChoices.qml
 singleton Activities 1.0 Activities.qml
 singleton Spaces 1.0 Spaces.qml
 ActivityPill 1.0 ActivityPill.qml
@@ -170,7 +175,7 @@ SnapLayoutsCard 1.0 SnapLayoutsCard.qml
 SnapPreview 1.0 SnapPreview.qml
 SnapAssist 1.0 SnapAssist.qml
 NavTriangle 1.0 NavTriangle.qml
-TabletLauncher 1.0 TabletLauncher.qml
+TouchLauncher 1.0 TouchLauncher.qml
 WorkspaceSwitcher 1.0 WorkspaceSwitcher.qml
 WorkspaceCard 1.0 WorkspaceCard.qml
 WorkspaceCardWindow 1.0 WorkspaceCardWindow.qml

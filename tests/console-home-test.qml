@@ -19,7 +19,7 @@ ShellRoot {
             {name: "ch-02-row-focus", pad: ["down", "down", "down", "right", "right", "right"]},
             {name: "ch-03-scrolled", pad: ["down", "down", "down", "down", "down"]},
             {name: "ch-04-storage-sheet", sheet: "storage"},
-            {name: "ch-05-minecraft-sheet", sheet: "minecraft"},
+            {name: "ch-05-minecraft-page", minecraft: true},
             {name: "ch-06-profile-sheet", sheet: "profile", profiles: {"steam:1118200": {preset: "custom", power: "balanced", fpsLimit: 45}}},
             {name: "ch-07-edit-sheet", sheet: "edit"},
             {name: "ch-08-captures", page: "captures"},
@@ -46,6 +46,7 @@ ShellRoot {
         Timer { id: settle; interval: 700; onTriggered: {
             const c = fixture.cases[fixture.step], item = view.item;
             if (c.sheet) item.sheet = c.sheet;
+            if (c.minecraft) item.openGame(item.group, null);
             if (c.page) item.openPage(c.page);
             if (c.rail) item.railPick(c.rail);
             (c.pad || []).forEach((k, i) => Qt.callLater(() => {}));

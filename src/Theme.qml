@@ -98,18 +98,18 @@ QtObject {
     // Large panels may show compositor blur, but only a little.
     readonly property real glassFloor: .9
     function panelAlpha(t,surface) {return solid(surface) ? 1 : Math.max(glassFloor,Math.min(1,t));}
-    // Type scale. Display roles use the wide, round axes of Google Sans Flex.
+    // Type scale. Text is never wide and never round. Bold stays for display, headline and title roles.
     readonly property var type: ({
-        displayL:{size:64,weight:Font.Black,width:125,round:100},
-        displayM:{size:48,weight:Font.ExtraBold,width:120,round:100},
-        displayS:{size:36,weight:Font.Bold,width:115,round:80},
-        headline:{size:26,weight:Font.Bold,width:110,round:60},
-        title:{size:18,weight:Font.DemiBold,width:100,round:40},
-        titleS:{size:15,weight:Font.DemiBold,width:100,round:30},
+        displayL:{size:64,weight:Font.Bold,width:100,round:0},
+        displayM:{size:48,weight:Font.Bold,width:100,round:0},
+        displayS:{size:36,weight:Font.Bold,width:100,round:0},
+        headline:{size:26,weight:Font.Bold,width:100,round:0},
+        title:{size:18,weight:Font.DemiBold,width:100,round:0},
+        titleS:{size:15,weight:Font.DemiBold,width:100,round:0},
         body:{size:14,weight:Font.Normal,width:100,round:0},
         bodyS:{size:13,weight:Font.Normal,width:100,round:0},
-        label:{size:12,weight:Font.Medium,width:100,round:20},
-        labelS:{size:11,weight:Font.Medium,width:100,round:20}
+        label:{size:12,weight:Font.Medium,width:100,round:0},
+        labelS:{size:11,weight:Font.Medium,width:100,round:0}
     })
     // Standard spacing steps.
     readonly property int gapXs: 4

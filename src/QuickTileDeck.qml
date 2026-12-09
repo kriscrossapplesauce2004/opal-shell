@@ -141,7 +141,7 @@ ColumnLayout {
                 Behavior on width {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
                 Behavior on height {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
                 Behavior on scale {NumberAnimation {duration:Theme.motion(Theme.durShort)}}
-                readonly property bool big:deck.bigTiles.indexOf(modelData.id)>=0&&(rect.size==="big"||modelData.id!=="focus")
+                readonly property bool big:deck.bigTiles.indexOf(modelData.id)>=0&&(rect.size==="big"||modelData.id==="media"||modelData.id==="devices")
                 ShadeTile {
                     id:tile
                     visible:!cell.big

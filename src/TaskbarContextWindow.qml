@@ -9,7 +9,7 @@ PanelWindow {
     // Visibility reads only the open flag. Reading the screen back here made a binding loop that could remap the window as it opened.
     visible:Hub.taskbarContextOpen
     readonly property string layoutMode:Hub.layoutFor(screen ? screen.width : 1920,screen ? screen.height : 1080,screen ? screen.name : "")
-    readonly property int taskbarHeight:layoutMode==="phone" ? PhoneState.navHeight : 64
+    readonly property int taskbarHeight:layoutMode==="phone" ? PhoneState.navHeight : Hub.prefs.shelfDesign==="live" ? 56 : 64
     anchors {top:true;bottom:true;left:true;right:true}
     exclusionMode:ExclusionMode.Ignore
     WlrLayershell.layer:WlrLayer.Overlay

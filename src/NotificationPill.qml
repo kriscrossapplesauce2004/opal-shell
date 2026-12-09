@@ -6,6 +6,8 @@ Rectangle {
     id: pill
     property var output: null
     property bool framed: true
+    // Live bar: a plain bell and count at rest, instead of coloured app icons.
+    property bool quiet: false
     readonly property var inbox: { const r = Notifier.revision; return Notifier.inbox; }
     // Up to three apps, newest first, one icon each.
     readonly property var apps: {
@@ -61,7 +63,9 @@ Rectangle {
         x: pill.framed ? 10 : 4; anchors.verticalCenter: parent.verticalCenter; spacing: 8
         opacity: pill.grown ? 0 : 1; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.motion(Theme.durShort) } }
+        Glyph { visible: pill.quiet; name: "bell"; font.pixelSize: 18; color: pill.open ? Theme.onContainer : Theme.subtext; anchors.verticalCenter: parent.verticalCenter }
         Row {
+            visible: !pill.quiet
             anchors.verticalCenter: parent.verticalCenter; spacing: -8
             Repeater {
                 model: pill.apps

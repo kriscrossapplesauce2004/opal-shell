@@ -54,22 +54,18 @@ if phone_displays then
     end
     phone_displays:close()
 end
-hl.layer_rule({ match = { namespace = "^opal-(bar|shelf|overlay|toast|volume-osd)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- New shade/audio cards blur only their own small surfaces; click-away layers
--- are transparent input surfaces, never fullscreen blur regions.
+-- Disable compositor animations on background, lock, and greeter layers.
+hl.layer_rule({ match = { namespace = "^opal-(wallpaper|lock|greeter)$" }, blur = false, no_anim = true })
+hl.layer_rule({ match = { namespace = "^opal-(bar|shelf|overlay|toast|volume-osd|portal|switcher|workspaces|dock|task-hover|capture-toast|capture-editor|setup)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
+-- Card surfaces blur only painted pixels because ignore_alpha skips transparent click-away regions.
 hl.layer_rule({ match = { namespace = "^opal-(audio|shade)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- The taskbar menu is a full-screen input host with one painted card.
--- ignore_alpha keeps blur confined to that translucent card.
 hl.layer_rule({ match = { namespace = "^opal-taskbar-menu$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
-hl.layer_rule({ match = { namespace = "^opal-assistant$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-power-profile$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-power-menu$" }, no_anim = true })
--- Newer card surfaces animate themselves and blur only their painted cards.
+-- Transient cards animate inside the shell and blur only their painted bounds.
 hl.layer_rule({ match = { namespace = "^opal-(convergence-toast|quick-access|tablet-dock|phone-dock|polkit|assistant|activity|snap|snap-assist)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- Gesture, edge and split layers are input surfaces: no blur and no compositor animation.
-hl.layer_rule({ match = { namespace = "^opal-(gesture|edge|split)$" }, blur = false, no_anim = true })
--- The snap preview stays unblurred: the dragged window under it must stay readable.
-hl.layer_rule({ match = { namespace = "^opal-snap-preview$" }, blur = false, no_anim = true })
+-- Input, capture, divider, and preview layers never blur or animate.
+hl.layer_rule({ match = { namespace = "^opal-(gesture|edge|split|snap-divider|snap-preview|capture|capture-countdown|capture-frame|workspaces-dismiss)$" }, blur = false, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-(audio|shade|activity)-dismiss$" }, blur = false, no_anim = true })
 local function bind(key, command)
     hl.unbind(key)
@@ -148,7 +144,7 @@ bind("SUPER + SHIFT + F23", qs .. "assistant")
 bind("SUPER + M", "kitty -e btop")
 bind("SUPER + ALT + L", qs .. "lock")
 bind("SUPER + L", qs .. "lock")
-bind("XF86AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 3%+")
+bind("XF86AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 3%+; " .. qs .. "osd volume")
 -- Power key menu. Press and release both reach Opal, so it tells taps, double presses and holds apart; they work on the lock screen too.
 -- The backend decides per device whether Opal owns the key. Where it does not, logind keeps it and Opal ignores these edges.
 local power_held = false
@@ -158,22 +154,29 @@ hl.bind("XF86PowerOff", function() power_held = false; hl.exec_cmd(qs .. "powerK
 -- Power plus volume down is a chord while power is held.
 hl.unbind("XF86AudioLowerVolume")
 hl.bind("XF86AudioLowerVolume", function()
-    if power_held then hl.exec_cmd(qs .. "powerChord") else hl.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 3%-") end
+    if power_held then hl.exec_cmd(qs .. "powerChord") else hl.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 3%-; " .. qs .. "osd volume") end
 end)
--- Desktops keep their power key; Super+Escape opens the same menu.
-bind("SUPER + Escape", qs .. "powerMenu")
+-- Desktops keep their power key; the power menu opens from it and from the Power tile in the room.
 -- While the menu is open this empty submap is active, so the volume and power keys reach the menu surface. Super+Escape always gets out.
 pcall(hl.define_submap, "opal-power", function()
     hl.bind("SUPER + Escape", function() hl.dispatch(hl.dsp.submap("reset")); hl.exec_cmd(qs .. "powerMenuClose") end, { locked = true })
 end)
-bind("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+bind("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; " .. qs .. "osd volume")
+-- Hardware keys also ask for their OSD, so a key at its limit still gets an answer.
+local function osd_key(key, command, kind, repeating)
+    hl.unbind(key)
+    hl.bind(key, hl.dsp.exec_cmd(command .. "; " .. qs .. "osd " .. kind), { locked = true, repeating = repeating })
+end
+osd_key("XF86MonBrightnessUp", "brightnessctl set 5%+", "brightness", true)
+osd_key("XF86MonBrightnessDown", "brightnessctl set 5%-", "brightness", true)
+osd_key("XF86KbdBrightnessUp", "brightnessctl -d '*kbd_backlight' set 10%+", "keyboardLight", true)
+osd_key("XF86KbdBrightnessDown", "brightnessctl -d '*kbd_backlight' set 10%-", "keyboardLight", true)
+-- Media keys go through Opal, so only a key press shows a track. A song that ends by itself stays quiet.
+for key, action in pairs({ XF86AudioPlay = "play-pause", XF86AudioPause = "play-pause", XF86AudioNext = "next", XF86AudioPrev = "previous" }) do
+    hl.unbind(key)
+    hl.bind(key, hl.dsp.exec_cmd(qs .. "mediaKey " .. action), { locked = true })
+end
 bind("XF86AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
-bind("XF86AudioPlay", "playerctl play-pause")
-bind("XF86AudioPause", "playerctl play-pause")
-bind("XF86AudioNext", "playerctl next")
-bind("XF86AudioPrev", "playerctl previous")
-bind("XF86MonBrightnessUp", "brightnessctl set +5%")
-bind("XF86MonBrightnessDown", "brightnessctl set 5%-")
 -- Display settings saved from Opal.
 pcall(dofile, os.getenv("HOME") .. "/.config/hypr/opal-monitors.lua")
 
@@ -204,6 +207,21 @@ local windowing_plugin = first_existing({ plugin_dir .. "opal-windowing.so" })
 -- Declare both plugins on every pass in both modes: a skipped declaration unloads the plugin (reload loop, then a crash), and unloading hyprbars while bars are shown aborts Hyprland.
 if titlebar_plugin then pcall(hl.plugin.load, titlebar_plugin) end
 if windowing_plugin then pcall(hl.plugin.load, windowing_plugin) end
+-- Hypr3D is optional: plugins/hypr3d/build.sh installs it. Super+F12 opens and closes the 3D room.
+local room_plugin = first_existing({ plugin_dir .. "hypr3d.so" })
+if room_plugin then pcall(hl.plugin.load, room_plugin) end
+if hl.plugin and hl.plugin.hypr3d then
+    hl.unbind("SUPER + F12")
+    hl.bind("SUPER + F12", hl.plugin.hypr3d.toggle)
+    -- Only Opal's build of the plugin can show a world. Its stats function identifies it.
+    if hl.plugin.hypr3d.stats then
+        local room_data = os.getenv("HOME") .. "/.local/share/opal/hypr3d/"
+        if not package.path:find(room_data, 1, true) then
+            package.path = room_data .. "lua/?.lua;" .. package.path
+        end
+        pcall(function() require("opal3d").load("station") end)
+    end
+end
 local bars = hl.plugin and hl.plugin.hyprbars
 local windowing = hl.plugin and hl.plugin.opal_windowing
 if opal_floating() then

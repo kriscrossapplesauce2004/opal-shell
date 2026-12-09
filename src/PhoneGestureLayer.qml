@@ -8,7 +8,7 @@ Scope {
     PanelWindow {
         id: feedback
         screen: (PhoneState.recentsOpen ? PhoneState.recentsScreen : PhoneState.gestureScreen) || Quickshell.screens[0]
-        visible: PhoneState.recentsOpen || PhoneState.phase !== "" && PhoneState.phase !== "drawer" && PhoneState.gestureScreen !== null
+        visible: PhoneState.recentsOpen || PhoneState.phase !== "" && PhoneState.phase !== "drawer" && PhoneState.phase !== "shade" && PhoneState.gestureScreen !== null
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay

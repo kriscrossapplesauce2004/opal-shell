@@ -11,6 +11,7 @@ Item {
     property var alternatives: []
     property bool accent: false
     property bool special: false
+    property bool pill: false
     property bool toggled: false
     // A latched modifier is drawn filled with the primary colour.
     property bool latch: false
@@ -34,15 +35,23 @@ Item {
     property bool choosing: false
     property bool scrubbing: false
     property bool tracking: false
+    property bool gliding: false
+    property bool wordScrubbing: false
+    property int scrubbedWords: 0
     property int choice: 0
     property real startX: 0
     property real startY: 0
     property real lastX: 0
     property real lastY: 0
+    property real startDeckX: 0
+    property real startDeckY: 0
+    property real lastDeckX: 0
+    property real lastDeckY: 0
     property int pressGeneration: 0
     property bool valid: false
     readonly property bool focused: keyboard.focusedKey === key
     readonly property bool hovered: hover.hovered
+    readonly property bool canGlide: keyboard.mode === "letters" && !keyboard.privateInput && !keyboard.terminalMode && !keyboard.emojiSearching && !special && !spacebar && !toolbar && !round && !tile && !dense && value.length === 1
     readonly property bool revealable: {
         let node = key;
         while (node) {
@@ -57,21 +66,22 @@ Item {
     readonly property real popupX: Math.max(-deckPosition.x + 6, Math.min(width / 2 - popupWidth / 2, keyboard.width - deckPosition.x - popupWidth - 6))
     readonly property bool tonalStyle: keyboard.keyStyle === "tonal"
     readonly property bool filled: toggled && latch || accent
-    readonly property real restingRadius: round || toolbar ? height / 2 : tile ? 20 : big ? 22 : dense ? 12 : 14
+    readonly property real restingRadius: pill || toolbar || round ? surface.height / 2 : spacebar ? 12 : special ? 10 : 8.5
     z: down ? 20 : focused ? 30 : 0
-    implicitHeight: 56
+    implicitHeight: 52
     Accessible.role: Accessible.Button
     Accessible.name: description
     Accessible.onPressAction: keyboard.dispatch(value)
 
     function cancel() {
         hold.stop(); repeat.stop(); track.stop();
-        if (scrubbing) keyboard.gestureHint = "";
+        if (scrubbing || wordScrubbing) keyboard.gestureHint = "";
         if (tracking) keyboard.endTrackpad();
-        down = false; choosing = false; scrubbing = false; tracking = false; valid = false;
+        down = false; choosing = false; scrubbing = false; tracking = false; gliding = false; wordScrubbing = false; scrubbedWords = 0; valid = false;
     }
     function begin(x, y) {
         cancel(); deckPosition = mapToItem(keyboard, 0, 0); down = true; valid = true; startX = x; startY = y; lastX = x; lastY = y;
+        const pt = mapToItem(keyboard, x, y); startDeckX = pt.x; startDeckY = pt.y; lastDeckX = pt.x; lastDeckY = pt.y;
         pressGeneration = keyboard.generation;
         if (repeating) { keyboard.dispatch(value); hold.restart(); }
         else if (alternatives.length > 0 && !keyboard.privateInput) hold.restart();
@@ -79,32 +89,64 @@ Item {
     }
     function update(x, y) {
         if (!valid) return;
+        const pt = mapToItem(keyboard, x, y);
+        if (gliding) {
+            keyboard.updateGlide(pt);
+            return;
+        }
         if (choosing) {
             if (y < -82 || y > height + 30 || x < popupX - 24 || x > popupX + popupWidth + 24) { cancel(); return; }
             choice = Math.max(0, Math.min(alternatives.length - 1, Math.floor((x - popupX - 6) / ((popupWidth - 12) / alternatives.length)))); return;
         }
         if (tracking) {
             // Two dimensional cursor steps while the trackpad surface is up.
-            while (Math.abs(x - lastX) >= 12) { keyboard.moveCursor(x > lastX ? "Right" : "Left"); lastX += x > lastX ? 12 : -12; }
-            while (Math.abs(y - lastY) >= 22) { keyboard.moveCursor(y > lastY ? "Down" : "Up"); lastY += y > lastY ? 22 : -22; }
+            while (Math.abs(pt.x - lastDeckX) >= 12) { keyboard.moveCursor(pt.x > lastDeckX ? "Right" : "Left"); lastDeckX += pt.x > lastDeckX ? 12 : -12; }
+            while (Math.abs(pt.y - lastDeckY) >= 22) { keyboard.moveCursor(pt.y > lastDeckY ? "Down" : "Up"); lastDeckY += pt.y > lastDeckY ? 22 : -22; }
             return;
         }
-        if (spacebar && (scrubbing || Math.abs(x - startX) > 14)) {
+        // Slide left from Backspace highlights whole words before deleting on release.
+        if (value === "⌫" && !keyboard.privateInput && (wordScrubbing || (startDeckX - pt.x >= 20 && Math.abs(pt.y - startDeckY) < height * 1.5))) {
+            wordScrubbing = true; hold.stop(); repeat.stop();
+            keyboard.gestureHint = "Slide to delete words";
+            const targetWords = Math.max(0, Math.min(8, Math.floor((startDeckX - pt.x) / 26)));
+            while (scrubbedWords < targetWords) { keyboard.backend.key("Left", pressGeneration, true, false, true); ++scrubbedWords; }
+            while (scrubbedWords > targetWords) { keyboard.backend.key("Right", pressGeneration, true, false, true); --scrubbedWords; }
+            return;
+        }
+        if (spacebar && (scrubbing || Math.abs(pt.x - startDeckX) > 14)) {
             if (y < -height || y > height * 2) { cancel(); return; }
             scrubbing = true; hold.stop(); track.stop();
             keyboard.gestureHint = keyboard.selecting || keyboard.shiftState ? "Selecting text" : "Moving cursor";
-            while (Math.abs(x - lastX) >= 14) {
-                keyboard.moveCursor(x > lastX ? "Right" : "Left");
-                lastX += x > lastX ? 14 : -14;
+            while (Math.abs(pt.x - lastDeckX) >= 14) {
+                keyboard.moveCursor(pt.x > lastDeckX ? "Right" : "Left");
+                lastDeckX += pt.x > lastDeckX ? 14 : -14;
             }
-        } else if (x < -4 || x > width + 4 || y < -12 || y > height + 12) cancel();
+        } else if (x < -4 || x > width + 4 || y < -12 || y > height + 12) {
+            if (canGlide) {
+                hold.stop(); repeat.stop(); down = false; gliding = true;
+                keyboard.beginGlide(value, Qt.point(startDeckX, startDeckY), pt);
+            } else {
+                cancel();
+            }
+        }
     }
     function finish(x, y) {
-        if (valid && pressGeneration === keyboard.generation) {
-            if (choosing) keyboard.dispatch(alternatives[choice]);
-            else if (!repeating && !scrubbing && !tracking && x >= 0 && x <= width && y >= 0 && y <= height) keyboard.dispatch(value);
-        }
+        const kb = keyboard;
+        const canAct = valid && pressGeneration === kb.generation;
+        const wasGliding = gliding;
+        const wasWordScrubbing = wordScrubbing;
+        const words = scrubbedWords;
+        const wasChoosing = choosing;
+        const chosenAlt = wasChoosing ? alternatives[choice] : "";
+        const actValue = value;
+        const gen = pressGeneration;
+        const inside = !repeating && !scrubbing && !tracking && x >= 0 && x <= width && y >= 0 && y <= height;
         cancel();
+        if (!canAct) return;
+        if (wasGliding) kb.finishGlide();
+        else if (wasWordScrubbing) { if (words > 0) kb.backend.backspace(gen); }
+        else if (wasChoosing) kb.dispatch(chosenAlt);
+        else if (inside) kb.dispatch(actValue);
     }
     onVisibleChanged: if (!visible) cancel()
     onEnabledChanged: if (!enabled) cancel()
@@ -126,12 +168,25 @@ Item {
         onTriggered: if (key.valid && !key.scrubbing && !key.choosing) { key.tracking = true; key.keyboard.beginTrackpad(); }
     }
     Timer { id: repeat; interval: 55; repeat: true; onTriggered: { if (key.valid && key.pressGeneration === key.keyboard.generation) key.keyboard.dispatch(key.value); else key.cancel(); } }
+
+    // Subtle 1 px Gboard keycap drop shadow in tonal mode.
+    Rectangle {
+        visible: key.tonalStyle && !key.toolbar && !key.round && !key.tile && !key.filled
+        x: surface.x; y: surface.y + 1
+        width: surface.width; height: surface.height
+        radius: surface.radius
+        color: key.keyboard.light ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(0, 0, 0, 0.42)
+    }
+
     Rectangle {
         id: surface
-        anchors.fill: parent; anchors.margins: key.toolbar || key.round ? 3 : key.tile ? 3 : 2.5
+        anchors.fill: parent
+        anchors.leftMargin: key.toolbar || key.round ? 3 : 3
+        anchors.rightMargin: key.toolbar || key.round ? 3 : 3
+        anchors.topMargin: key.toolbar || key.round ? 3 : 3.5
+        anchors.bottomMargin: key.toolbar || key.round ? 3 : 3.5
         objectName: "keySurface"
-        // The pressed key morphs into a pill.
-        radius: key.down && !key.tile && !key.round && !key.toolbar ? height / 2 : key.focused && !key.tile ? Math.min(height / 2, 20) : key.restingRadius
+        radius: key.restingRadius
         scale: key.focused && key.keyboard.controllerActive ? 1.12 : 1
         Behavior on radius { NumberAnimation { duration: key.keyboard.reduceMotion ? 0 : 110; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: key.keyboard.reduceMotion ? 0 : 140; easing.type: Easing.OutBack } }
@@ -142,16 +197,17 @@ Item {
              : key.toggled ? key.keyboard.secondaryContainer
              : key.toolbar || key.dense && !key.tonalStyle ? "transparent"
              : key.round ? key.keyboard.specialColor
-             : key.tile || key.big ? key.keyboard.keyColor
-             : key.special ? (key.tonalStyle ? key.keyboard.secondaryContainer : key.keyboard.alpha(key.keyboard.secondaryContainer, 0.7))
-             : key.spacebar ? key.keyboard.keyColor
-             : key.tonalStyle ? key.keyboard.keyColor : "transparent"
+             : key.tile || key.big ? key.keyboard.keycapColor
+             : key.special ? (key.tonalStyle ? key.keyboard.modifierColor : key.keyboard.alpha(key.keyboard.secondaryContainer, 0.5))
+             : key.spacebar ? key.keyboard.keycapColor
+             : key.tonalStyle ? key.keyboard.keycapColor : "transparent"
         border.width: key.focused ? 3 : 0
         border.color: key.keyboard.alpha(key.keyboard.primaryInk, 0.5)
         readonly property color ink: key.focused || key.filled ? key.keyboard.primaryInk
             : key.down && !key.tile ? key.keyboard.primaryContainerInk
             : key.toggled ? key.keyboard.secondaryContainerInk
-            : key.special && !key.toolbar && !key.round && !key.tile ? key.keyboard.secondaryContainerInk : key.keyboard.foreground
+            : key.spacebar ? key.keyboard.secondaryText
+            : key.special && !key.toolbar && !key.round && !key.tile ? key.keyboard.foreground : key.keyboard.foreground
 
         Rectangle {
             objectName: "stateLayer"
@@ -170,7 +226,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: surface.tileBox; height: surface.tileBox; radius: 16
                 color: key.keyboard.alpha(key.keyboard.primary, 0.16)
-                Glyph { anchors.centerIn: parent; name: key.tile ? key.label : ""; fill: key.toggled ? 1 : 0; font.pixelSize: 24; color: key.keyboard.primary }
+                Glyph { anchors.centerIn: parent; name: key.tile ? key.label : ""; fill: key.toggled ? 1 : 0; font.pixelSize: 22; color: key.keyboard.primary }
                 Rectangle {
                     visible: key.badge !== ""
                     anchors.right: parent.right; anchors.top: parent.top; anchors.rightMargin: -5; anchors.topMargin: -5
@@ -199,7 +255,7 @@ Item {
             anchors.centerIn: parent
             name: key.icon ? key.label : ""
             fill: key.toggled || key.filled ? 1 : 0
-            font.pixelSize: key.big ? 32 : key.toolbar || key.round ? 20 : 22
+            font.pixelSize: key.big ? 30 : key.toolbar || key.round ? 20 : 21
             color: surface.ink
         }
         Text {
@@ -211,16 +267,16 @@ Item {
             width: parent.width - 8
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            font.pixelSize: key.dense ? 16 : key.label.length > 3 ? 14 : key.special ? 16 : Math.min(24, parent.height * 0.46)
-            font.weight: key.special || key.accent || key.label.length > 1 ? Font.DemiBold : Font.Normal
+            font.pixelSize: key.spacebar ? 13 : key.dense ? 15 : key.label.length > 3 ? 13 : key.special ? 14 : Math.round(Math.min(22, parent.height * 0.45))
+            font.weight: key.special || key.accent || (key.label.length > 1 && !key.spacebar) ? Font.Medium : Font.Normal
         }
         Text {
-            anchors.right: parent.right; anchors.top: parent.top; anchors.rightMargin: 6; anchors.topMargin: 2
+            anchors.right: parent.right; anchors.top: parent.top; anchors.rightMargin: 5; anchors.topMargin: 2
             visible: key.hint !== "" && !key.tile
-            text: key.hint; color: surface.ink; opacity: 0.6
+            text: key.hint; color: key.keyboard.secondaryText; opacity: 0.65
             font.pixelSize: 10; font.family: key.keyboard.fontFamily
         }
-        Rectangle { visible: key.spacebar && (key.scrubbing || key.tracking); width: 36; height: 3; radius: 2; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter; color: key.keyboard.primary }
+        Rectangle { visible: key.spacebar && (key.scrubbing || key.tracking); width: 38; height: 3; radius: 1.5; anchors.bottom: parent.bottom; anchors.bottomMargin: 5; anchors.horizontalCenter: parent.horizontalCenter; color: key.keyboard.primary }
     }
     HoverHandler { id: hover }
     // Press balloon above the key, or the accent picker pill that grows out of the held key.
@@ -232,9 +288,9 @@ Item {
         visible: key.visible && !key.keyboard.privateInput && (key.choosing || (key.down && !key.special && !key.spacebar && !key.tile && !key.round && !key.toolbar && !key.dense) || (key.down && key.dense && key.label.length === 1))
         x: key.deckPosition.x + (key.choosing ? key.popupX : Math.max(6 - key.deckPosition.x, Math.min((key.width - width) / 2, key.keyboard.width - key.deckPosition.x - width - 6)))
         y: Math.max(2, key.deckPosition.y - height + (key.choosing ? 0 : 3))
-        width: key.choosing ? key.popupWidth : Math.max(54, key.width + 10)
-        height: key.choosing ? 60 : 72
-        radius: key.choosing ? 30 : 22
+        width: key.choosing ? key.popupWidth : Math.max(50, key.width + 8)
+        height: key.choosing ? 58 : 66
+        radius: key.choosing ? 29 : 20
         color: key.choosing ? key.keyboard.specialColor : key.keyboard.primaryContainer
         border.width: key.choosing ? 1 : 0
         border.color: key.keyboard.alpha(key.keyboard.foreground, 0.2)
@@ -253,7 +309,7 @@ Item {
                     required property int index
                     width: (choicesRow.width / (key.choosing ? key.alternatives.length : 1)); height: choicesRow.height; radius: height / 2
                     color: key.choosing && index === key.choice ? key.keyboard.primary : "transparent"
-                    Text { anchors.centerIn: parent; text: alternative.modelData; font.pixelSize: key.choosing ? 24 : 32; font.family: key.keyboard.fontFamily; color: key.choosing ? (alternative.index === key.choice ? key.keyboard.primaryInk : key.keyboard.foreground) : key.keyboard.primaryContainerInk }
+                    Text { anchors.centerIn: parent; text: alternative.modelData; font.pixelSize: key.choosing ? 23 : 28; font.family: key.keyboard.fontFamily; color: key.choosing ? (alternative.index === key.choice ? key.keyboard.primaryInk : key.keyboard.foreground) : key.keyboard.primaryContainerInk }
                 }
             }
         }

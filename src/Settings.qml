@@ -153,7 +153,7 @@ Item {
             Layout.fillWidth:!settings.twoPane;Layout.preferredWidth:settings.twoPane ? settings.navWidth : -1;Layout.maximumWidth:settings.twoPane ? settings.navWidth : 100000;Layout.fillHeight:true;spacing:8
             RowLayout {
                 Layout.fillWidth:true;Layout.leftMargin:8
-                MText {text:"Settings";font.pixelSize:settings.compact ? 30 : 36;font.weight:Font.Medium;font.variableAxes:({"wdth":110,"ROND":60});Layout.fillWidth:true}
+                MText {text:"Settings";font.pixelSize:settings.compact ? 30 : 36;font.weight:Font.Medium;font.variableAxes:({"wdth":100,"ROND":0});Layout.fillWidth:true}
                 MButton {visible:!settings.twoPane;icon:"close";contained:true;compact:true;implicitWidth:44;implicitHeight:44;tooltip:"Close settings";onClicked:Hub.close()}
             }
             SearchField {id:search;Layout.fillWidth:true;Layout.topMargin:4;onTextChanged:settings.query=text}
@@ -233,7 +233,7 @@ Item {
                 ColumnLayout {
                     id:bigTitle;width:parent.width;spacing:4
                     opacity:parent.parent.collapsed ? 0 : 1;Behavior on opacity {NumberAnimation {duration:Theme.motion(Theme.durShort)}}
-                    MText {Layout.fillWidth:true;text:settings.selected ? settings.selected.title : "Overview";font.pixelSize:settings.gaming ? 44 : settings.narrow ? 32 : 40;font.weight:Font.Medium;font.variableAxes:({"wdth":110,"ROND":60});wrapMode:Text.Wrap;maximumLineCount:2}
+                    MText {Layout.fillWidth:true;text:settings.selected ? settings.selected.title : "Overview";font.pixelSize:settings.gaming ? 44 : settings.narrow ? 32 : 40;font.weight:Font.Medium;font.variableAxes:({"wdth":100,"ROND":0});wrapMode:Text.Wrap;maximumLineCount:2}
                     MText {Layout.fillWidth:true;text:settings.selected ? settings.selected.detail : "Your device at a glance";role:"body";color:Theme.subtext}
                 }
             }

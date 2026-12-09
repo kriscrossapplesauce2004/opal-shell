@@ -24,7 +24,7 @@ Item {
             visible: Notifier.inbox.length > 0
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.preferredHeight: Math.min(560, groups.implicitHeight)
-            contentHeight: groups.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
+            contentHeight: groups.implicitHeight; clip: true; interactive: contentHeight > height; boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             NotificationGroups { id: groups; width: list.width }
         }

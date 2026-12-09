@@ -11,6 +11,8 @@ public:
     explicit PreferenceStore(QObject *parent = nullptr);
     QVariantMap values() const { return current; }
     void setLightOverride(bool enabled);
+    // Save one keyboard preference key atomically to the Opal preference file.
+    Q_INVOKABLE void setValue(const QString &key, const QVariant &value);
 signals:
     void changed();
 private:

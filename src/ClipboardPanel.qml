@@ -186,7 +186,7 @@ Item {
                 }
             }
         }
-        SearchKeyboard {visible:cp.touchMode&&cp.keyboardOpen&&!Hub.systemOskReady;Layout.fillWidth:true;Layout.preferredHeight:Math.min(implicitHeight,cp.height*.38)
+        SearchKeyboard {visible:cp.touchMode&&cp.keyboardOpen&&!Hub.systemOskReady&&!Hub.hardwareKeyboard;Layout.fillWidth:true;Layout.preferredHeight:Math.min(implicitHeight,cp.height*.38)
             inputTarget:searchField;contextLabel:"Find clipboard text";returnLabel:"Done"
             onInsert:cp.filter=searchField.text
             onErase:cp.filter=searchField.text
