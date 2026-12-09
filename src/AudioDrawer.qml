@@ -13,7 +13,7 @@ Scope {
             readonly property int barHeight:layoutMode==="phone" ? 48 : 0
             anchors {top:true;bottom:true;left:true;right:true}
             exclusionMode:ExclusionMode.Ignore
-            WlrLayershell.layer:WlrLayer.Top
+            WlrLayershell.layer:WlrLayer.Overlay
             WlrLayershell.namespace:"opal-audio-dismiss"
             WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
             color:"transparent"
@@ -22,6 +22,8 @@ Scope {
             mask:Region {
                 Region {x:0;y:0;width:modelData.width;height:modelData.height}
                 Region {intersection:Intersection.Subtract;x:0;y:0;width:modelData.width;height:barHeight}
+                // The shelf stays clickable under this click-away surface.
+                Region {intersection:Intersection.Subtract;x:0;y:modelData.height-64;width:modelData.width;height:layoutMode==="desktop" ? 64 : 0}
                 Region {
                     intersection:Intersection.Subtract
                     x:modelData.width-drawer.width+card.x
@@ -49,7 +51,7 @@ Scope {
         implicitWidth:Math.min(444,screen ? screen.width : 444)
         implicitHeight:Math.min(audioPanel.implicitHeight,screen ? screen.height-(phone ? 70 : 90) : 640)
         exclusionMode:ExclusionMode.Ignore
-        WlrLayershell.layer:WlrLayer.Top
+        WlrLayershell.layer:WlrLayer.Overlay
         WlrLayershell.namespace:"opal-audio"
         WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
         color:"transparent"

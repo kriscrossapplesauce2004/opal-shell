@@ -612,7 +612,7 @@ static void fireOnUse(const std::string& name) {
     // A broken world script must be findable, not silent.
     if (lua_pcall(g_luaState, 1, 0, 0) != LUA_OK) {
         const char* WHY = lua_tostring(g_luaState, -1);
-        Log::logger->log(Log::ERR, "[hypr3d] on_use({}) failed: {}", name, WHY ? WHY : "unknown error");
+        Log::logger->log(Log::ERR, std::format("[hypr3d] on_use({}) failed: {}", name, WHY ? WHY : "unknown error"));
         lua_pop(g_luaState, 1);
     }
 }
@@ -999,7 +999,7 @@ static std::string windowLabel(std::uintptr_t id) {
     const auto WINDOW = Compat::findWindowById(id);
     if (!WINDOW)
         return "window";
-    std::string title = WINDOW->m_class;
+    std::string title = WINDOW->metadata().appID();
     if (const size_t DOT = title.rfind('.'); DOT != std::string::npos && DOT + 1 < title.size())
         title = title.substr(DOT + 1);
     if (title.empty())
@@ -1187,7 +1187,7 @@ static void serviceInteraction(float dt) {
         if (!LAYER && FOCUS && present.count(FOCUS_ID)) {
             if (g_using && FOCUS_ID != g_usingId) {
                 const auto USING = Compat::findWindowById(g_usingId);
-                if (USING && USING->getPID() == FOCUS->getPID()) {
+                if (USING && USING->backend().pid() == FOCUS->backend().pid()) {
                     g_usingId = FOCUS_ID; // the same app: its dialog or second window
                     g_useBannerTime = 4.f;
                 } else if (USING)

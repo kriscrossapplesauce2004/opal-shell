@@ -49,7 +49,7 @@ Item {
                 }
                 TapHandler {
                     id: searchTap
-                    onTapped: { Hub.targetScreen = dock.screenObj; Hub.drawerHandoff = 0; Hub.mobileTab = "apps"; Hub.drawerSearch = true; Hub.page = "launcher"; }
+                    onTapped: { Hub.targetScreen = dock.screenObj; Hub.openDrawer(dock.screenObj, true); }
                 }
                 Accessible.role: Accessible.Button; Accessible.name: "Search"
             }

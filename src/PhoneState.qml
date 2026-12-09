@@ -81,6 +81,7 @@ Scope {
         return list[(index + step + list.length) % list.length];
     }
     readonly property bool appInFront: Hub.windows.some(w => Hub.active(w))
+    readonly property bool shadeOpen: Hub.page === "controls" || Hub.page === "notifications" || Hub.page === "clock"
     readonly property bool atHome: Hub.page === "launcher" ? Hub.mobileTab === "home" : Hub.page === "" && !(Hub.status.hypr && appInFront)
 
     // Finger-tracking gestures. The navigation pill and the edge zones drive these.
@@ -102,10 +103,17 @@ Scope {
         dx = offsetX; dy = offsetY; velocityX = vx; velocityY = vy;
         if (phase === "" && (Math.abs(offsetX) > 12 || Math.abs(offsetY) > 12)) {
             if (Math.abs(offsetY) >= Math.abs(offsetX)) {
-                if (offsetY < 0) phase = atHome ? "drawer" : "home";
-            } else if (!atHome && Hub.windows.length > 1) phase = "switch";
+                if (offsetY < 0) {
+                    if (shadeOpen) { phase = "shade"; Hub.beginShadeDrag(Hub.page, gestureScreen, 1, true); }
+                    else phase = atHome ? "drawer" : "home";
+                }
+            } else if (!atHome && !shadeOpen && Hub.windows.length > 1) phase = "switch";
         }
-        if (phase === "drawer") progress = Math.min(1, Math.max(0, -offsetY / (height_() * .55)));
+        if (phase === "shade") {
+            progress = Math.min(1, Math.max(0, 1 - (-offsetY / (height_() * .45))));
+            Hub.moveShadeDrag(progress);
+        }
+        else if (phase === "drawer") { progress = Math.min(1, Math.max(0, -offsetY / (height_() * .55))); Hub.dragDrawer(progress, gestureScreen); }
         else if (phase === "home" || phase === "recents") {
             progress = Math.min(1, Math.max(0, -offsetY / (height_() * .5)));
             // Slow and high: hold to reach recents. Moving again returns to the home gesture.
@@ -149,9 +157,16 @@ Scope {
     function end() {
         holdTimer.stop();
         const flingUp = velocityY < -700;
+        if (phase === "shade") {
+            const open = velocityY > 250 ? true : (progress > .72 && velocityY >= -500);
+            Hub.endShadeDrag(open, velocityY);
+            phase = ""; progress = 0;
+            return;
+        }
         if (phase === "drawer") {
             const open = progress > .28 || velocityY < -600;
             drawerReleased(open);
+            Hub.releaseDrawer(open, velocityY);
             phase = ""; progress = 0;
             return;
         }
@@ -166,7 +181,7 @@ Scope {
         if (Theme.motion(1) === 0) finish();
     }
     function finish() { phase = ""; outcome = ""; progress = 0; dx = 0; dy = 0; edge = 0; }
-    function cancel() { holdTimer.stop(); if (phase === "drawer") drawerReleased(false); outcome = "cancel"; if (Theme.motion(1) === 0 || phase === "") finish(); }
+    function cancel() { holdTimer.stop(); if (phase === "shade") Hub.endShadeDrag(true, 0); if (phase === "drawer") { drawerReleased(false); Hub.releaseDrawer(false, 0); } outcome = "cancel"; if (Theme.motion(1) === 0 || phase === "") finish(); }
 
     // Edge back swipe from the left or right edge.
     // Edge gestures. Each edge has an upper and a lower half, and each half has a swipe and a swipe-and-hold, all assignable in Settings.

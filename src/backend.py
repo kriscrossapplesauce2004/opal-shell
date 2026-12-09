@@ -1333,6 +1333,8 @@ def library_art():
                 if not appid.isdigit(): return
                 name=path_entry.name.rsplit('.',1)[0].lower()
                 kind='cover' if '600x900' in name or 'library_capsule' in name else 'hero' if 'library_hero' in name and 'blur' not in name else 'header' if 'library_header' in name or name=='header' else 'logo' if name=='logo' else None
+                # Steam keeps the small square game icon as a hash-named JPEG beside the app folder's artwork.
+                if kind is None and len(name)==40 and all(c in '0123456789abcdef' for c in name) and path_entry.name.lower().endswith('.jpg'): kind='icon'
                 if kind: result.setdefault(appid,{})[kind]=pathlib.Path(path_entry.path).resolve().as_uri()
             directories=[]
             with os.scandir(base) as entries:

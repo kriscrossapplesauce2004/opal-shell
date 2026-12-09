@@ -72,7 +72,7 @@ ShellRoot {
                     width: implicitWidth; height: implicitHeight
                     x: Math.max(8, tbar.workspaces.mapToItem(tv, 0, 0).x - 2); y: tv.height - Opal.PhoneState.tabletNavHeight + 6 - height
                 }
-                Opal.TabletLauncher { anchors.fill: parent; visible: !!win.current.drawer; arrival: win.current.arrival === undefined ? 1 : win.current.arrival }
+                Opal.TouchLauncher { tablet: true; anchors.fill: parent; visible: !!win.current.drawer; arrival: win.current.arrival === undefined ? 1 : win.current.arrival }
             }
         }
         Component {

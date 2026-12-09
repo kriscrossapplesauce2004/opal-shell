@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Render/LiveGI.hpp"
 #include "Render/MapModel.hpp"
 #include "World/Camera.hpp"
 
@@ -33,6 +34,7 @@ struct SWorldEnv {
     float       bloom        = 0.05f;
     float       saturation   = 1.0f;
     float       contrast     = 1.0f;
+    float       liveLight    = 0.0f;  // 1: bounced light worked out live, no lightmaps
 
     bool operator==(const SWorldEnv&) const = default;
 };
@@ -74,6 +76,7 @@ struct SPipelineStats {
     int   quality    = 2;
     float cpuMs      = 0.f;  // CPU time of the lit pipeline, averaged
     float worstMs    = 0.f;  // the slowest frame since the last read
+    float giMs       = 0.f;  // live light, CPU side
     float shadowMs   = 0.f, bakeMs = 0.f, depthMs = 0.f, litMs = 0.f, postMs = 0.f;
 };
 
@@ -176,6 +179,9 @@ class CRenderPipeline {
     void endGpuTimer();
 
     bool m_ready = false, m_failed = false, m_haveWorld = false;
+    CLiveGI  m_gi;
+    unsigned m_giOffUBO = 0; // stands in for the GI block while live light is off
+    bool     liveLightWanted() const;
     SWorldEnv                m_env;
     std::vector<SWorldLight> m_lights;
     std::vector<SWorldProbe> m_probes;

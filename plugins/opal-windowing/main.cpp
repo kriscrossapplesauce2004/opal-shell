@@ -4,13 +4,31 @@
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/Compositor.hpp>
+#if __has_include(<hyprland/src/desktop/view/window/Window.hpp>)
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/layout/target/WindowTarget.hpp>
+#define OPAL_WINDOW_V2 1
+#else
 #include <hyprland/src/desktop/view/Window.hpp>
+#define OPAL_WINDOW_V2 0
+#endif
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/layout/supplementary/DragController.hpp>
 #include <hyprland/src/layout/target/Target.hpp>
+#if __has_include(<hyprland/src/ipc/s2/S2.hpp>)
+#include <hyprland/src/ipc/s2/S2.hpp>
+#define OPAL_S2_V2 1
+#else
 #include <hyprland/src/managers/EventManager.hpp>
+#define OPAL_S2_V2 0
+#endif
+#if __has_include(<hyprland/src/managers/KeybindManager.hpp>)
 #include <hyprland/src/managers/KeybindManager.hpp>
+#define OPAL_KEYBIND_V1 1
+#else
+#define OPAL_KEYBIND_V1 0
+#endif
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
@@ -49,8 +67,13 @@ namespace {
     }
 
     void post(const std::string& data) {
+#if OPAL_S2_V2
+        if (IPC::Socket2::sock())
+            IPC::Socket2::sock()->postEvent(IPC::Socket2::SEvent{"opalwindrag", data});
+#else
         if (g_pEventManager)
             g_pEventManager->postEvent(SHyprIPCEvent{"opalwindrag", data});
+#endif
     }
 
     bool insideAnyMonitor(const Vector2D& p) {
@@ -105,7 +128,11 @@ namespace {
         if (!target || !target->floating())
             return nullptr;
         const auto w = target->window();
+#if OPAL_WINDOW_V2
+        return w && w->mapped() ? w : nullptr;
+#else
         return w && w->m_isMapped ? w : nullptr;
+#endif
     }
 
     // A snapped window that starts moving goes back to its earlier size under the cursor, and the drag starts again from there.
@@ -170,8 +197,14 @@ namespace {
         if (g_pEventLoopManager)
             g_pEventLoopManager->doLater([released] {
                 const auto w = draggedWindow();
-                if (w && addressOf(w) == released)
+                if (w && addressOf(w) == released) {
+#if OPAL_KEYBIND_V1
                     CKeybindManager::changeMouseBindMode(MBIND_INVALID);
+#else
+                    if (g_layoutManager)
+                        g_layoutManager->endDragTarget();
+#endif
+                }
             });
         const bool zones = g_state->zonesEnabled && g_state->zonesEnabled->value();
         post("end," + g_state->dragging + "," + (zones ? g_state->zone : "") + "," + (zones ? g_state->zoneMonitor : ""));

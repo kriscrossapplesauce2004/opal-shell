@@ -81,7 +81,7 @@ Item {
                     Glyph {name:"search";font.pixelSize:22;color:Theme.text;anchors.verticalCenter:parent.verticalCenter}
                     MText {text:"Search";role:"body";font.pixelSize:16;color:Theme.subtext;anchors.verticalCenter:parent.verticalCenter}
                 }
-                TapHandler {id:searchTap;onTapped:{if(bar.screenObj)Hub.targetScreen=bar.screenObj;Hub.drawerHandoff=0;Hub.mobileTab="apps";Hub.drawerSearch=true;Hub.page="launcher";}}
+                TapHandler {id:searchTap;onTapped:{if(bar.screenObj)Hub.targetScreen=bar.screenObj;Hub.openDrawer(bar.screenObj,true);}}
                 Accessible.role:Accessible.Button;Accessible.name:"Search"
                 Rectangle {
                     anchors.right:parent.right;anchors.rightMargin:8;anchors.verticalCenter:parent.verticalCenter

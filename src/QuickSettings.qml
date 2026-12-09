@@ -40,11 +40,20 @@ Item {
     function icon(id) {const c=catalog.find(c=>c.id===id);return c ? c.icon : "widgets";}
     function toggleSection(id) {const list=sections.slice();const i=list.indexOf(id);if(i>=0)list.splice(i,1);else list.push(id);Hub.set("sheetSections",list);}
     function moveSection(from,to) {const list=sections.slice();if(from<0||from>=list.length)return;to=Math.max(0,Math.min(list.length-1,to));if(from===to)return;const item=list.splice(from,1)[0];list.splice(to,0,item);Hub.set("sheetSections",list);}
-    // A sheet made after the detail request does not get the change signal, so it reads the request at creation.
-    // The shade keeps this sheet, so each open refreshes networks and devices again.
-    function reopen() {if(Hub.controlDetail!=="")detailKind=Hub.controlDetail;if(Hub.status.brightness<0&&sections.indexOf("sliders")>=0)Hub.command({action:"ddc",verb:"refresh"});Hub.connection("wifi","refresh");Hub.connection("bluetooth","refresh");if(Hub.page==="notifications")Qt.callLater(scrollToInbox);if(Hub.page==="clipboard"||sections.indexOf("clipboard")>=0)Hub.refreshClipboard();}
+    // Defer heavy IPC and subprocess refreshes until after the open animation finishes.
+    Timer {
+        id:refreshTimer;interval:260;repeat:false
+        onTriggered:{
+            if(Hub.page!=="controls"&&Hub.page!=="notifications")return;
+            if(Hub.status.brightness<0&&q.sections.indexOf("sliders")>=0)Hub.command({action:"ddc",verb:"refresh"});
+            Hub.connection("wifi","refresh");
+            Hub.connection("bluetooth","refresh");
+            if(Hub.page==="clipboard"||q.sections.indexOf("clipboard")>=0)Hub.refreshClipboard();
+        }
+    }
+    function reopen() {if(Hub.controlDetail!=="")detailKind=Hub.controlDetail;if(Hub.page==="notifications")Qt.callLater(scrollToInbox);refreshTimer.restart();}
     Component.onCompleted:reopen()
-    Connections {target:Hub;function onPageChanged(){if(Hub.page==="notifications")Qt.callLater(q.scrollToInbox);}}
+    Connections {target:Hub;function onPageChanged(){if(Hub.page==="notifications")Qt.callLater(q.scrollToInbox);else if(Hub.page!=="controls")refreshTimer.stop();}}
     function scrollToInbox() {
         const item=sectionRepeater.itemAt(sections.indexOf("notifications"));
         // Only scroll when the content is taller than the sheet; otherwise the sheet already shows everything.
@@ -115,8 +124,33 @@ Item {
         Flickable {
             id:scroller
             Layout.fillWidth:true;Layout.fillHeight:true;Layout.preferredHeight:body.implicitHeight
-            contentHeight:body.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
-            Behavior on contentY {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
+            contentHeight:body.implicitHeight;clip:true;interactive:contentHeight>height
+            boundsBehavior:q.phone ? Flickable.DragOverBounds : Flickable.StopAtBounds
+            property bool pullingClose:false
+            transform:Translate {y:scroller.pullingClose ? Math.max(0,scroller.contentY-Math.max(0,scroller.contentHeight-scroller.height)) : 0}
+            onContentYChanged:{
+                if(!q.phone||!dragging)return;
+                const maxY=Math.max(0,contentHeight-height);
+                const over=contentY-maxY;
+                if(over>4){
+                    if(!pullingClose){pullingClose=true;Hub.beginShadeDrag(Hub.page,Hub.targetScreen,1,true);}
+                    const span=Math.max(220,(Hub.targetScreen ? Hub.targetScreen.height : 800)*.45);
+                    Hub.moveShadeDrag(1-over/span);
+                } else if(pullingClose){
+                    Hub.moveShadeDrag(1);
+                }
+            }
+            onDragEnded:if(pullingClose){
+                pullingClose=false;
+                const maxY=Math.max(0,contentHeight-height);
+                const over=Math.max(0,contentY-maxY);
+                const span=Math.max(220,(Hub.targetScreen ? Hub.targetScreen.height : 800)*.45);
+                const p=Math.max(0,Math.min(1,1-over/span));
+                const vy=verticalVelocity;
+                const open=vy<-250 ? true : (p>0.72&&vy<=500);
+                Hub.endShadeDrag(open,vy);
+            }
+            Behavior on contentY {enabled:!scroller.dragging;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
             // The sheet grows to fit after opening; never leave it scrolled past its end.
             onHeightChanged:contentY=Math.max(0,Math.min(contentY,contentHeight-height))
             onContentHeightChanged:contentY=Math.max(0,Math.min(contentY,contentHeight-height))

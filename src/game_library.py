@@ -76,7 +76,7 @@ def steam_games(art):
             seen.add(appid)
             pictures = art.get(appid, {})
             games.append({'id': 'steam:' + appid, 'title': name, 'source': 'Steam', 'cover': pictures.get('cover', ''), 'hero': pictures.get('hero', ''),
-                          'logo': pictures.get('logo', ''), 'header': pictures.get('header', ''),
+                          'logo': pictures.get('logo', ''), 'header': pictures.get('header', ''), 'icon': pictures.get('icon', ''),
                           'launch': ['steam', 'steam://rungameid/' + appid], 'windowClass': 'steam_app_' + appid,
                           'lastPlayed': int(state.get('LastPlayed', 0) or 0)})
     return games

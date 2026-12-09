@@ -110,8 +110,8 @@ ShellRoot {
             // A window on this screen's workspace: with the option on, the home's icons and widgets fade out under it.
             readonly property int shownWorkspace:Number(((Hub.status.monitors||[]).find(m=>m.name===modelData.name)||{}).workspace||Hub.status.workspace)
             readonly property bool covered:Hub.prefs.homeHideUnderApps!==false&&Hub.windows.some(w=>(!w.monitor||w.monitor===modelData.name)&&Number(w.workspace)===shownWorkspace)
-            // A tablet keeps its home under the launcher sheet; other pages cover it.
-            readonly property bool homeShown:Hub.page===""||Hub.page==="launcher"&&Hub.mobileTab!=="recent"&&PhoneState.isTablet(modelData)
+            // Keep the home behind the phone or tablet launcher sheet so opening never flashes.
+            readonly property bool homeShown:Hub.page===""||Hub.page==="launcher"&&Hub.mobileTab!=="recent"
             PanelWindow {
                 id:desktop
                 screen:output.modelData
@@ -141,7 +141,7 @@ ShellRoot {
                         Behavior on opacity {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
                         sourceComponent:morph.shown==="phone" ? phoneHome : gameHome
                     }
-                    Component {id:phoneHome;MobileHome {embedded:true}}
+                    Component {id:phoneHome;MobileHome {embedded:true;screenObj:output.modelData}}
                     Component {id:gameHome;ConsoleHome {embedded:true}}
                 }
                 OpalMenu {id:desktopMenu;inWindow:true;title:"Desktop";icon:"desktop_windows";entries:[
@@ -382,22 +382,31 @@ ShellRoot {
         // Reads arrival directly: a binding through leaving can see a stale value for one tick and unmap the window.
         visible:wanted||panel.arrival>0
         onWantedChanged:{
-            if(wanted){lastPage=Hub.page;panelDeparture.stop();panelArrival.restart();if(overlay.tabletLauncher&&tabletLayer.item)tabletLayer.item.prepare();Qt.callLater(()=>{const it=overlayContent.item;if(overlay.wanted&&it&&typeof it.reopen==="function")it.reopen();});}
+            if(wanted){
+                lastPage=Hub.page;panelDeparture.stop();
+                // A home swipe already moves the touch launcher with the finger, so the panel must not fade it in again.
+                if(panel.directMobile||overlay.touchLauncher&&Hub.drawerDrag>=0){panelArrival.stop();panel.arrival=1;}
+                else {panelArrival.duration=Theme.motion(Math.round(Math.max(140,(1-panel.arrival)*400)));panelArrival.restart();}
+                if(overlay.touchLauncher&&touchLayer.item)touchLayer.item.prepare();
+                Qt.callLater(()=>{const it=overlayContent.item;if(overlay.wanted&&it&&typeof it.reopen==="function")it.reopen();});
+            }
+            else if(panel.directMobile&&panel.overlayContentDrawerClosed()){panelArrival.stop();panelDeparture.stop();panel.arrival=0;}
             else {panelArrival.stop();panelDeparture.restart();}
         }
         Connections {target:Hub;function onPageChanged(){if(overlay.wanted)overlay.lastPage=Hub.page;}}
-        // Desktop Start is built once after startup and kept. Hidden, the window takes no keys and no focus.
+        // Desktop Start is built once after startup and kept; the touch launcher has its own kept layer.
         property bool warmed:false
-        Timer {interval:2500;running:Hub.preferencesLoaded&&Hub.prefs.onboarded===true&&overlay.layoutMode==="desktop";onTriggered:{overlay.lastPage="launcher";overlay.warmed=true;}}
+        Timer {interval:2500;running:Hub.preferencesLoaded&&Hub.prefs.onboarded===true&&overlay.layoutMode==="desktop";onTriggered:{if(!overlay.wanted){overlay.lastPage="launcher";overlay.warmed=true;}}}
         readonly property string layoutMode:Hub.layoutFor(width,height,screen ? screen.name : "")
         anchors {top:true;bottom:true;left:true;right:true}
         exclusionMode:ExclusionMode.Ignore
         WlrLayershell.layer:WlrLayer.Overlay
         readonly property bool phoneLauncher:layoutMode==="phone"&&overlay.pg==="launcher"
-        // Tablet: the launcher is one floating sheet above the dock, not a second home.
-        readonly property bool tabletLauncher:phoneLauncher&&Hub.mobileTab!=="recent"&&PhoneState.isTablet(screen)
+        // Phones and tablets use one touch launcher for apps and search; the home never draws a second drawer.
+        readonly property bool touchLauncher:phoneLauncher&&Hub.mobileTab!=="recent"||layoutMode==="phone"&&overlay.pg==="search"
         readonly property bool desktopStart:layoutMode==="desktop"&&overlay.pg==="launcher"&&Hub.launcherSection==="apps"
         readonly property bool searchPanel:overlay.pg==="search"&&layoutMode!=="phone"
+        readonly property bool hostBarsHidden:!!overlay.screen&&(Hub.status.fullscreenMonitors||[]).indexOf(overlay.screen.name)>=0
         WlrLayershell.namespace:"opal-overlay"
         WlrLayershell.keyboardFocus:visible&&!leaving ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         // Transparent backdrop keeps the desktop sharp; only the panel blurs.
@@ -406,48 +415,87 @@ ShellRoot {
         mask:Region {
             // A leaving panel takes no input, so clicks reach what is under it.
             Region {x:0;y:0;width:overlay.leaving ? 0 : overlay.width;height:overlay.leaving ? 0 : overlay.height}
-            Region {intersection:Intersection.Subtract;x:0;y:overlay.height-64;width:overlay.width;height:overlay.desktopStart||overlay.searchPanel ? 64 : 0}
+            Region {intersection:Intersection.Subtract;x:0;y:0;width:overlay.width;height:panel.directMobile&&!overlay.hostBarsHidden ? PhoneState.statusFor(overlay.screen) : 0}
+            Region {intersection:Intersection.Subtract;x:0;y:overlay.height-(panel.directMobile&&!overlay.hostBarsHidden ? PhoneState.navHeight : 64);width:overlay.width;height:panel.directMobile&&!overlay.hostBarsHidden ? PhoneState.navHeight : overlay.desktopStart||overlay.searchPanel ? 64 : 0}
         }
         MouseArea {anchors.fill:parent;acceptedButtons:Qt.AllButtons;onPressed:Hub.close()}
         Surface {
             id:panel
             property real arrival:0
-            opacity:arrival
-            // The tablet launcher has its own full-screen layer; this panel only carries the arrival value for it.
-            visible:!overlay.tabletLauncher
-            // Reveal from the bottom edge. Animate local content only: the
-            // panel's final x/y geometry is never interpolated from (0, 0).
-            transform: [
-                Scale {origin.x:overlay.desktopStart||overlay.searchPanel ? 0 : panel.width/2;origin.y:panel.height;xScale:overlay.searchPanel ? .94+.06*panel.arrival : 1;yScale:panel.launcher||overlay.searchPanel ? .9+.1*panel.arrival : 1},
-                Translate {y:(1-panel.arrival)*(panel.launcher||overlay.searchPanel ? 18 : 8)}
-            ]
-            // Arrival and departure start from the current value, so a reopen during an exit reverses smoothly.
-            NumberAnimation {id:panelArrival;target:panel;property:"arrival";to:1;duration:Theme.motion(400);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedDecelerate}
-            NumberAnimation {id:panelDeparture;target:panel;property:"arrival";to:0;duration:Theme.motion(220);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedAccelerate}
-            readonly property bool phone:overlay.layoutMode==="phone"&&!overlay.tabletLauncher
+            property bool dragClosing:false
+            property real dragVelocityY:0
+            property bool pageSwitching:false
+            Connections {target:overlay;function onPgChanged(){panel.pageSwitching=true;Qt.callLater(()=>panel.pageSwitching=false);}}
+            readonly property bool phone:overlay.layoutMode==="phone"&&!overlay.touchLauncher
             readonly property bool game:overlay.layoutMode==="console"
             readonly property bool launcher:overlay.pg==="launcher"
+            readonly property bool directMobile:phone&&launcher
+            function overlayContentDrawerClosed() {const it=overlayContent.item;return !!(it&&it.progress!==undefined&&it.progress<=.001);}
+            opacity:directMobile&&overlay.wanted ? 1 : arrival
+            // The tablet launcher has its own full-screen layer; this panel only carries the arrival value for it.
+            visible:!overlay.touchLauncher
+            // Reveal from the bottom edge without scaling or double-animating the phone drawer handoff.
+            transform: [
+                Scale {origin.x:overlay.desktopStart||overlay.searchPanel ? 0 : panel.width/2;origin.y:panel.height;xScale:overlay.searchPanel ? .94+.06*panel.arrival : 1;yScale:!panel.directMobile&&(panel.launcher||overlay.searchPanel) ? .9+.1*panel.arrival : 1},
+                Translate {y:panel.directMobile ? 0 : (1-panel.arrival)*(panel.dragClosing||panel.dragVelocityY>0 ? Math.min(panel.height*.3,180) : (panel.launcher||overlay.searchPanel ? 18 : 8))}
+            ]
+            // Arrival and departure start from the current value, so a reopen during an exit reverses smoothly.
+            NumberAnimation {id:panelArrival;target:panel;property:"arrival";to:1;duration:Theme.motion(400);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedDecelerate;onStarted:panel.dragVelocityY=0}
+            NumberAnimation {id:panelDeparture;target:panel;property:"arrival";to:0;duration:Theme.motion(panel.dragVelocityY>200 ? Math.round(Math.max(110,Math.min(220,panel.arrival*panelDrag.span/panel.dragVelocityY*1000))) : Math.round(Math.max(120,panel.arrival*220)));easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedAccelerate;onFinished:panel.dragVelocityY=0}
             readonly property bool full:phone||game&&(launcher||overlay.pg==="settings"||overlay.pg==="windows")
             width:full ? overlay.width : Math.min(overlay.width-36,overlay.searchPanel ? 640 : overlay.desktopStart ? 740 : overlay.pg==="settings"||overlay.pg==="android" ? 1120 : launcher ? 960 : overlay.pg==="windows" ? 1100 : overlay.pg==="convergence"||overlay.pg==="wallpaper" ? 800 : overlay.pg==="welcome" ? 660 : 490)
             readonly property real contentFit:overlayContent.item&&overlayContent.item.fitHeight!==undefined ? overlayContent.item.fitHeight : 0
             height:full ? overlay.height : Math.min(overlay.height-88,overlay.desktopStart ? 560 : launcher ? 740 : overlay.pg==="settings"||overlay.pg==="android" ? 780 : overlay.pg==="clipboard" ? 650 : contentFit>0 ? contentFit : 860)
-            Behavior on height {enabled:overlay.visible;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
+            Behavior on height {enabled:overlay.visible&&panel.arrival>.99&&!panel.full&&overlayContent.status===Loader.Ready&&!panel.pageSwitching;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
             x:full ? 0 : overlay.searchPanel ? 18+54 : overlay.desktopStart ? 18 : launcher||overlay.pg==="settings"||overlay.pg==="android"||overlay.pg==="welcome"||overlay.pg==="convergence"||overlay.pg==="wallpaper" ? (overlay.width-width)/2 : overlay.width-width-12
             y:full ? 0 : overlay.desktopStart||overlay.searchPanel ? overlay.height-height-72 : launcher||overlay.pg==="settings"||overlay.pg==="android"||overlay.pg==="welcome" ? Math.max(60,(overlay.height-height)/2) : 62
             radius:full ? 0 : overlay.desktopStart ? 28 : overlay.searchPanel ? 32 : 36
             kind:phone&&launcher ? "widgets" : "panels"
             translucency:phone&&launcher ? Math.min(.35,Hub.prefs.glass) : Hub.prefs.glass
-            border.width:phone&&launcher ? 0 : 1
+            color:directMobile ? "transparent" : Theme.alpha(Theme.level(level),Theme.panelAlpha(translucency,kind))
+            shadow:!directMobile
+            border.width:directMobile ? 0 : (phone&&launcher ? 0 : 1)
             MouseArea {anchors.fill:parent;acceptedButtons:Qt.AllButtons}
+            DragHandler {
+                id:panelDrag
+                enabled:overlay.wanted&&!panel.phone&&!overlay.touchLauncher
+                target:null;xAxis.enabled:false;yAxis.enabled:true;dragThreshold:14
+                grabPermissions:PointerHandler.TakeOverForbidden
+                property real startSceneY:0
+                readonly property real span:Math.max(200,Math.min(340,panel.height*.45))
+                onActiveChanged:{
+                    if(active){
+                        startSceneY=centroid.scenePosition.y;
+                        panel.dragClosing=true;
+                        panelArrival.stop();panelDeparture.stop();
+                    } else if(panel.dragClosing){
+                        panel.dragClosing=false;
+                        const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                        const p=Math.max(0,Math.min(1,1-dy/span));
+                        const vy=centroid.velocity.y;
+                        panel.dragVelocityY=Math.abs(vy);
+                        const shouldClose=vy<-250 ? false : (p<.72||vy>500);
+                        if(shouldClose)Hub.close();
+                        else {
+                            panelArrival.duration=Theme.motion(Math.round(Math.max(140,Math.min(340,(1-p)*340))));
+                            panelArrival.restart();
+                        }
+                    }
+                }
+                onTranslationChanged:if(active&&panel.dragClosing){
+                    const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                    panel.arrival=Math.max(0,Math.min(1,1-dy/span));
+                }
+            }
             Loader {
                 id:overlayContent
-                anchors.fill:parent;anchors.topMargin:panel.phone ? PhoneState.statusFor(overlay.screen) : 0;anchors.bottomMargin:panel.phone ? PhoneState.navHeight : 0;asynchronous:true;active:(overlay.visible||overlay.warmed)&&!overlay.tabletLauncher
-                onLoaded:if(overlay.visible)contentArrival.restart()
+                anchors.fill:parent;anchors.topMargin:panel.phone ? PhoneState.statusFor(overlay.screen) : 0;anchors.bottomMargin:panel.phone ? PhoneState.navHeight : 0;asynchronous:true;active:(overlay.visible||overlay.warmed)&&!overlay.touchLauncher
+                onLoaded:if(overlay.visible&&!panel.directMobile)contentArrival.restart();else opacity=1
                 NumberAnimation {id:contentArrival;target:overlayContent;property:"opacity";from:0;to:1;duration:Theme.motion(180)}
                 sourceComponent:overlay.pg==="search" ? (panel.phone ? mobileComponent : searchComponent) : overlay.pg==="settings" ? settingsComponent : overlay.pg==="launcher" ? (panel.phone ? mobileComponent : panel.game ? consoleComponent : overlay.desktopStart ? startComponent : launcherComponent) : overlay.pg==="clipboard" ? clipboardComponent : overlay.pg==="convergence" ? convergenceComponent : overlay.pg==="wallpaper" ? wallpaperComponent : overlay.pg==="windows" ? windowsComponent : overlay.pg==="welcome" ? welcomeComponent : overlay.pg==="android" ? androidComponent : controlsComponent
             }
-            PhoneStatus {visible:panel.phone;anchors.top:parent.top;width:parent.width;height:PhoneState.statusFor(overlay.screen);output:overlay.screen}
-            PhoneNavigation {visible:panel.phone;anchors.bottom:parent.bottom;width:parent.width;height:implicitHeight;output:overlay.screen}
+            PhoneStatus {visible:panel.phone&&(!panel.launcher||overlay.hostBarsHidden);anchors.top:parent.top;width:parent.width;height:PhoneState.statusFor(overlay.screen);output:overlay.screen}
+            PhoneNavigation {visible:panel.phone&&(!panel.launcher||overlay.hostBarsHidden);anchors.bottom:parent.bottom;width:parent.width;height:implicitHeight;output:overlay.screen}
             Rectangle {visible:Hub.toast!=="";anchors {bottom:parent.bottom;left:parent.left;right:parent.right;margins:12} height:72;radius:24;color:Theme.surfaceHigh;z:5
                 MText {anchors {fill:parent;margins:14} text:Hub.toast;font.pixelSize:12;wrapMode:Text.Wrap;maximumLineCount:3;verticalAlignment:Text.AlignVCenter}
                 MouseArea {anchors.fill:parent;onClicked:Hub.toast=""}
@@ -464,12 +512,12 @@ ShellRoot {
         Component {id:startComponent;StartMenu {}}
         Component {id:mobileComponent;MobileHome {}}
         Loader {
-            id:tabletLayer
-            // Built once per tablet screen and kept, so opening the launcher never decodes the wallpaper or builds the app grid again.
-            anchors.fill:parent;asynchronous:true;active:overlay.layoutMode==="phone"&&PhoneState.isTablet(overlay.screen)
-            visible:overlay.tabletLauncher
-            onLoaded:if(overlay.tabletLauncher)item.prepare();
-            sourceComponent:Component {TabletLauncher {screenObj:overlay.screen;arrival:panel.arrival}}
+            id:touchLayer
+            // Built once per phone or tablet screen and kept, so the first swipe never waits for the wallpaper or the app grid.
+            anchors.fill:parent;asynchronous:true;active:overlay.layoutMode==="phone"
+            visible:overlay.touchLauncher
+            onLoaded:if(overlay.touchLauncher)item.prepare();
+            sourceComponent:Component {TouchLauncher {screenObj:overlay.screen;arrival:panel.arrival}}
         }
         Component {id:consoleComponent;ConsoleHome {}}
         Component {id:controlsComponent;QuickSettings {}}
@@ -477,9 +525,9 @@ ShellRoot {
         Shortcut {sequence:"Escape";enabled:!overlay.desktopStart&&!overlay.searchPanel&&!(panel.game&&panel.launcher);onActivated:Hub.close()}
         // Controller focus for every page in this window. Pages may define controllerTab(delta) and controllerBack().
         ControllerFocus {
-            anchors.fill:parent;root:overlay.tabletLauncher ? tabletLayer : overlayContent;priority:0;closeOnBack:false;tabHints:true
+            anchors.fill:parent;root:overlay.touchLauncher ? touchLayer : overlayContent;priority:0;closeOnBack:false;tabHints:true
             active:overlay.visible&&!(panel.game&&panel.launcher)&&!GameState.quickAccess
-            onBack:{const page=overlay.tabletLauncher ? null : overlayContent.item;if(!(page&&page.controllerBack&&page.controllerBack()))Hub.close();}
+            onBack:{const page=overlay.touchLauncher ? null : overlayContent.item;if(!(page&&page.controllerBack&&page.controllerBack()))Hub.close();}
             onTab:delta=>{const page=overlayContent.item;if(page&&page.controllerTab)page.controllerTab(delta);}
         }
     }

@@ -140,7 +140,7 @@ precision highp float;
 precision highp sampler2D;
 precision highp sampler2DArrayShadow;
 precision highp samplerCubeArray;
-)GLSL"} + FRAME_BLOCK + R"GLSL(
+)GLSL"} + FRAME_BLOCK + CLiveGI::shaderBlock() + R"GLSL(
 in vec3 vWorld;
 in vec3 vNormal;
 in vec2 vUV;
@@ -354,7 +354,10 @@ void main() {
 
     // Saved and image light.
     vec3 indirect;
-    if ((uFlags & 32) != 0)
+    vec4 live = giIndirect(vWorld, Ng, V);
+    if (live.w > 0.0)
+        indirect = live.rgb;
+    else if ((uFlags & 32) != 0 && uGIMisc.x < 0.5)
         indirect = texture(uTexLight, vUV2).rgb * uTrans.z;
     else if (uFog2.w > 1.5)
         indirect = envColor(N, vWorld, 5.0) + uAmbient.rgb; // later capture pass: uses the first pass
@@ -874,6 +877,10 @@ bool CRenderPipeline::ensureReady() {
         {"uCascadeMap", 6}, {"uSpotMap", 7}, {"uAOMap", 8}, {"uEnv", 9}, {"uBackdrop", 10}};
     for (const auto& [NAME, UNIT] : UNITS)
         glUniform1i(U(m_pbr, NAME), UNIT);
+    glUniform1i(U(m_pbr, "uGIIrr"), 11);
+    glUniform1i(U(m_pbr, "uGIDep"), 12);
+    if (const GLuint GI_BLOCK = glGetUniformBlockIndex(m_pbr, "GI"); GI_BLOCK != GL_INVALID_INDEX)
+        glUniformBlockBinding(m_pbr, GI_BLOCK, 1);
 
     m_depthVP = U(m_depth, "uViewProj");
     m_depthModel = U(m_depth, "uModel");
@@ -916,6 +923,13 @@ bool CRenderPipeline::ensureReady() {
     m_bakeGain = U(m_bakeSky, "uGain");
     m_bakeYaw = U(m_bakeSky, "uYaw");
 
+    {
+        // An all-zero GI block: live light off.
+        const std::vector<unsigned char> ZERO(256, 0);
+        glGenBuffers(1, &m_giOffUBO);
+        glBindBuffer(GL_UNIFORM_BUFFER, m_giOffUBO);
+        glBufferData(GL_UNIFORM_BUFFER, 256, ZERO.data(), GL_STATIC_DRAW);
+    }
     glGenBuffers(1, &m_ubo);
     glBindBuffer(GL_UNIFORM_BUFFER, m_ubo);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(SFrameUBO), nullptr, GL_DYNAMIC_DRAW);
@@ -981,6 +995,8 @@ void CRenderPipeline::setWorld(const SWorldEnv& env, const std::vector<SWorldLig
         m_probes.resize(kMaxProbes);
     m_haveWorld = true;
     m_spotDirty = true;
+    m_gi.setEnabled(liveLightWanted());
+    m_gi.markDirty();
     // The sky file is read on the first frame, so an unused 3D room costs no memory.
     if (SKY_CHANGED)
         m_skyLoaded.clear();
@@ -1362,7 +1378,18 @@ void CRenderPipeline::renderSSAO(const SFrame& frame) {
     glActiveTexture(GL_TEXTURE0);
 }
 
+bool CRenderPipeline::liveLightWanted() const {
+    const char* FORCE = std::getenv("H3D_LIVE_LIGHT");
+    if (FORCE && *FORCE)
+        return FORCE[0] == '1';
+    return m_env.liveLight > 0.5f;
+}
+
 void CRenderPipeline::bindGlobalTextures() {
+    if (m_gi.enabled())
+        m_gi.bindBlock();
+    else
+        glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_giOffUBO);
     glActiveTexture(GL_TEXTURE6);
     glBindTexture(GL_TEXTURE_2D_ARRAY, m_cascadeTex);
     glActiveTexture(GL_TEXTURE7);
@@ -1516,7 +1543,7 @@ void CRenderPipeline::bakeStep(const SFrame& frame) {
     if (m_bake == EBake::Sky && !m_probeCacheTried) {
         m_probeCacheTried = true;
         ensureEnv();
-        if (loadProbeCache()) {
+        if (!(liveLightWanted() && !m_gi.failed()) && loadProbeCache()) {
             m_stats.probesDone = static_cast<int>(m_probes.size());
             m_bake = EBake::Done;
             m_cascadesFresh = true;
@@ -1524,7 +1551,8 @@ void CRenderPipeline::bakeStep(const SFrame& frame) {
         }
     }
     // Probes must see the finished room, so they wait for every model.
-    if (m_bake == EBake::ProbeCapture && !frame.settled)
+    // With live light, rooms are captured once their light has settled, and never saved.
+    if (m_bake == EBake::ProbeCapture && (!frame.settled || (liveLightWanted() && !m_gi.failed() && !m_gi.settled())))
         return;
     ensureEnv();
 
@@ -1646,7 +1674,8 @@ void CRenderPipeline::bakeStep(const SFrame& frame) {
                 if (++m_bakePass >= 2) {
                     m_bakePass = 0;
                     m_bake = EBake::Done;
-                    saveProbeCache();
+                    if (!liveLightWanted())
+                        saveProbeCache();
                 }
             }
         }
@@ -1660,7 +1689,8 @@ void CRenderPipeline::bakeStep(const SFrame& frame) {
                 if (++m_bakePass >= 2) {
                     m_bakePass = 0;
                     m_bake = EBake::Done;
-                    saveProbeCache();
+                    if (!liveLightWanted())
+                        saveProbeCache();
                 }
             }
         }
@@ -1957,6 +1987,22 @@ void CRenderPipeline::renderWorld(const SFrame& frame) {
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(SFrameUBO), u.get());
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, m_ubo);
 
+    // Live light: voxels, direct light into them, then a share of the probes.
+    if (m_gi.enabled() || liveLightWanted()) {
+        CLiveGI::SInputs gi;
+        gi.camera = frame.cameraPos;
+        gi.models = frame.models;
+        gi.modelsSettled = frame.settled;
+        gi.frameUBO = m_ubo;
+        gi.envArray = m_envArray;
+        gi.frame = static_cast<unsigned>(m_frameCounter);
+        m_gi.setEnabled(liveLightWanted());
+        m_gi.update(gi);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 0, m_ubo);
+        glBindVertexArray(m_vao);
+    }
+    MARK(m_stats.giMs);
+
     // Opaque colour on top of the finished depth.
     glBindFramebuffer(GL_FRAMEBUFFER, m_hdrFBO);
     glViewport(0, 0, frame.width, frame.height);
@@ -2062,6 +2108,11 @@ void CRenderPipeline::renderWorld(const SFrame& frame) {
 }
 
 void CRenderPipeline::shutdown() {
+    m_gi.shutdown();
+    if (m_giOffUBO) {
+        glDeleteBuffers(1, &m_giOffUBO);
+        m_giOffUBO = 0;
+    }
     if (m_skyWorker.joinable()) {
         m_skyWorker.request_stop();
         m_skyWorker.join();

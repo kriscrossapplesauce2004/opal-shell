@@ -54,22 +54,18 @@ if phone_displays then
     end
     phone_displays:close()
 end
-hl.layer_rule({ match = { namespace = "^opal-(bar|shelf|overlay|toast|volume-osd)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- New shade/audio cards blur only their own small surfaces; click-away layers
--- are transparent input surfaces, never fullscreen blur regions.
+-- Disable compositor animations on background, lock, and greeter layers.
+hl.layer_rule({ match = { namespace = "^opal-(wallpaper|lock|greeter)$" }, blur = false, no_anim = true })
+hl.layer_rule({ match = { namespace = "^opal-(bar|shelf|overlay|toast|volume-osd|portal|switcher|workspaces|dock|task-hover|capture-toast|capture-editor|setup)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
+-- Card surfaces blur only painted pixels because ignore_alpha skips transparent click-away regions.
 hl.layer_rule({ match = { namespace = "^opal-(audio|shade)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- The taskbar menu is a full-screen input host with one painted card.
--- ignore_alpha keeps blur confined to that translucent card.
 hl.layer_rule({ match = { namespace = "^opal-taskbar-menu$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
-hl.layer_rule({ match = { namespace = "^opal-assistant$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-power-profile$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-power-menu$" }, no_anim = true })
--- Newer card surfaces animate themselves and blur only their painted cards.
+-- Transient cards animate inside the shell and blur only their painted bounds.
 hl.layer_rule({ match = { namespace = "^opal-(convergence-toast|quick-access|tablet-dock|phone-dock|polkit|assistant|activity|snap|snap-assist)$" }, blur = OPAL_BLUR, ignore_alpha = 0.1, no_anim = true })
--- Gesture, edge and split layers are input surfaces: no blur and no compositor animation.
-hl.layer_rule({ match = { namespace = "^opal-(gesture|edge|split)$" }, blur = false, no_anim = true })
--- The snap preview stays unblurred: the dragged window under it must stay readable.
-hl.layer_rule({ match = { namespace = "^opal-snap-preview$" }, blur = false, no_anim = true })
+-- Input, capture, divider, and preview layers never blur or animate.
+hl.layer_rule({ match = { namespace = "^opal-(gesture|edge|split|snap-divider|snap-preview|capture|capture-countdown|capture-frame|workspaces-dismiss)$" }, blur = false, no_anim = true })
 hl.layer_rule({ match = { namespace = "^opal-(audio|shade|activity)-dismiss$" }, blur = false, no_anim = true })
 local function bind(key, command)
     hl.unbind(key)

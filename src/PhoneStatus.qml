@@ -23,9 +23,30 @@ Item {
     readonly property string batteryText:shownStatus.battery>=0 ? (shownStatus.charging ? "+ " : "")+shownStatus.battery+"%" : ""
     readonly property string networkTooltip:"Quick Settings · "+(shownStatus.network||"Offline")+(shownStatus.charging ? " · Charging" : "")
     function show(page) {if(output)Hub.targetScreen=output;Hub.toggle(page);}
+    function dragPage(xPos) {
+        const isDesktopOrTablet=bar.compact||!output||Hub.layoutFor(output.width,output.height,output.name)!=="phone";
+        return isDesktopOrTablet&&xPos<bar.width/2 ? "notifications" : "controls";
+    }
     Timer {id:statusFrame;interval:16;repeat:false;onTriggered:bar.shownStatus=Hub.status}
     Connections {target:Hub;function onStatusChanged(){if(!statusFrame.running)statusFrame.start();}}
-    DragHandler {target:null;yAxis.enabled:true;xAxis.enabled:false;onActiveChanged:if(!active&&translation.y>24)bar.show("controls")}
+    DragHandler {
+        id:pullDown
+        enabled:Hub.page===""
+        target:null;yAxis.enabled:true;xAxis.enabled:false;dragThreshold:12
+        readonly property real span:Math.max(240,bar.output ? bar.output.height*.45 : 320)
+        onActiveChanged:{
+            if(active){
+                const startX=centroid.pressPosition ? centroid.pressPosition.x : centroid.position.x;
+                Hub.beginShadeDrag(bar.dragPage(startX),bar.output,0,false);
+            } else if(Hub.shadeDrag&&!Hub.shadeDrag.dismissing){
+                const p=Math.max(0,Math.min(1,translation.y/span));
+                const vy=centroid.velocity.y;
+                const open=vy<-250 ? false : (p>0.25||vy>500);
+                Hub.endShadeDrag(open,vy);
+            }
+        }
+        onTranslationChanged:if(active&&Hub.shadeDrag&&!Hub.shadeDrag.dismissing)Hub.moveShadeDrag(Math.max(0,Math.min(1,translation.y/span)))
+    }
     // Pointer hover lights a soft pill behind the half of the bar that a click opens.
     Rectangle {
         visible:bar.compact;opacity:leftHalf.containsMouse ? 1 : 0;Behavior on opacity {NumberAnimation {duration:Theme.motion(120)}}

@@ -28,6 +28,8 @@ Item {
         return seen;
     }
     signal closeRequested()
+    signal dragMoved(real progress, real velocityY)
+    signal dragReleased(real progress, real velocityY)
     // Dense drawers let a long-pressed app be carried out onto the home. Points are in window coordinates.
     signal appLifted(var app, real x, real y)
     signal appDragged(real x, real y)
@@ -49,15 +51,53 @@ Item {
         anchors.fill:parent
         topLeftRadius:32;topRightRadius:32;bottomLeftRadius:drawer.floating ? 32 : 0;bottomRightRadius:drawer.floating ? 32 : 0
         color:drawer.floating ? "transparent" : Theme.alpha(Theme.light ? Theme.surfaceLow : Theme.mix(Theme.base,Theme.primaryContainer,.12),.97)
+        // Dragging down on non-scrolling header areas moves the sheet smoothly with the finger.
+        DragHandler {
+            id:sheetDrag
+            target:null;xAxis.enabled:false;yAxis.enabled:true;dragThreshold:12
+            grabPermissions:PointerHandler.TakeOverForbidden
+            property real startSceneY:0
+            readonly property real span:Math.max(240,drawer.height*.55)
+            onActiveChanged:{
+                if(active){
+                    startSceneY=centroid.scenePosition.y;
+                } else {
+                    const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                    if(dy>0||Math.abs(centroid.velocity.y)>120)drawer.dragReleased(Math.max(0,Math.min(1,1-dy/span)),centroid.velocity.y);
+                }
+            }
+            onTranslationChanged:if(active){
+                const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                drawer.dragMoved(Math.max(0,Math.min(1,1-dy/span)),centroid.velocity.y);
+            }
+        }
         ColumnLayout {
             anchors.fill:parent;anchors.leftMargin:drawer.dense ? 24 : 6;anchors.rightMargin:drawer.dense ? 24 : 6;anchors.topMargin:drawer.floating ? 20 : 8;anchors.bottomMargin:8+drawer.bottomInset+drawer.keyboardInset;spacing:12
             Behavior on anchors.bottomMargin {NumberAnimation {duration:Theme.motion(200);easing.type:Easing.OutCubic}}
             // Handle and header: dragging down here closes the drawer.
             Item {
                 visible:!drawer.floating
-                Layout.fillWidth:true;Layout.preferredHeight:20
+                Layout.fillWidth:true;Layout.preferredHeight:24
                 Rectangle {anchors.centerIn:parent;width:36;height:4;radius:2;color:Theme.alpha(Theme.text,.35)}
-                DragHandler {target:null;xAxis.enabled:false;onActiveChanged:if(!active&&translation.y>50)drawer.closeRequested()}
+                DragHandler {
+                    id:handleDrag
+                    target:null;xAxis.enabled:false;yAxis.enabled:true;dragThreshold:6
+                    grabPermissions:PointerHandler.CanTakeOverFromItems
+                    property real startSceneY:0
+                    readonly property real span:Math.max(240,drawer.height*.55)
+                    onActiveChanged:{
+                        if(active){
+                            startSceneY=centroid.scenePosition.y;
+                        } else {
+                            const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                            drawer.dragReleased(Math.max(0,Math.min(1,1-dy/span)),centroid.velocity.y);
+                        }
+                    }
+                    onTranslationChanged:if(active){
+                        const dy=Math.max(0,centroid.scenePosition.y-startSceneY);
+                        drawer.dragMoved(Math.max(0,Math.min(1,1-dy/span)),centroid.velocity.y);
+                    }
+                }
                 TapHandler {onTapped:drawer.closeRequested()}
             }
             Rectangle {
@@ -126,8 +166,25 @@ Item {
                     clip:true;model:drawer.apps;cacheBuffer:400
                     cellWidth:width/drawer.columns;cellHeight:PhoneState.cellHeight(drawer.cellW)
                     boundsBehavior:Flickable.DragOverBounds
-                    // Pulling past the top closes the drawer, like a phone launcher.
-                    onDragEnded:if(contentY<-70)drawer.closeRequested()
+                    property bool pullingClose:false
+                    transform:Translate {y:grid.pullingClose ? Math.min(0,grid.contentY) : 0}
+                    // Pulling down at the top of the grid moves the drawer sheet continuously with the finger.
+                    onContentYChanged:{
+                        if(!dragging)return;
+                        const span=Math.max(240,drawer.height*.55);
+                        if(contentY<-4){
+                            pullingClose=true;
+                            drawer.dragMoved(Math.max(0,Math.min(1,1-(-contentY)/span)),-verticalVelocity);
+                        } else if(pullingClose){
+                            drawer.dragMoved(1,-verticalVelocity);
+                        }
+                    }
+                    onDraggingChanged:if(!dragging&&pullingClose){
+                        pullingClose=false;
+                        const span=Math.max(240,drawer.height*.55);
+                        const pull=Math.max(0,-contentY);
+                        drawer.dragReleased(Math.max(0,Math.min(1,1-pull/span)),-verticalVelocity);
+                    }
                     delegate:Item {
                         required property var modelData
                         required property int index

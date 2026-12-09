@@ -72,7 +72,7 @@ Item {
     onWideChanged: fileSync.restart()
     PenWatcher { anchors.fill: parent }
     signal dragProgress(real value)
-    signal dragFinished(bool open)
+    signal dragFinished(bool open, real velocityY)
     signal openDrawer(bool search)
 
     // Old layouts store widgets as names. A name becomes a full-width widget with its usual height.
@@ -234,7 +234,7 @@ Item {
         openFolder = typeof items[openFolderIndex] === "object" ? items[openFolderIndex] : null;
     }
 
-    // Vertical gesture: up opens the drawer, down opens the shade. Off while editing.
+    // Vertical gesture: up moves the drawer, down moves the shade. Off while editing.
     DragHandler {
         id: swipe
         enabled: !home.editing && home.openFolder === null && home.menuFor === null && !home.pickerOpen
@@ -242,12 +242,35 @@ Item {
         // A clear vertical drag only: a page swipe that drifts a little up or down stays a page swipe.
         dragThreshold: 28
         grabPermissions: PointerHandler.CanTakeOverFromItems
-        onTranslationChanged: if (active && translation.y < 0) home.dragProgress(Math.min(1, -translation.y / (home.height * .55)))
+        property string dir: ""
+        readonly property real shadeSpan: Math.max(240, home.height * .45)
+        onTranslationChanged: {
+            if (!active) return;
+            if (dir === "") {
+                if (translation.y > 6) { dir = "down"; Hub.beginShadeDrag("controls", PhoneState.homeScreen(), 0, false); }
+                else if (translation.y < -6) dir = "up";
+            }
+            if (dir === "down") Hub.moveShadeDrag(Math.max(0, Math.min(1, translation.y / shadeSpan)));
+            else if (dir === "up") home.dragProgress(Math.max(0, Math.min(1, -translation.y / (home.height * .55))));
+        }
         onActiveChanged: {
-            if (active) return;
-            if (translation.y > 70) { home.dragProgress(0); Hub.page = "controls"; return; }
-            const progress = -translation.y / (home.height * .55);
-            home.dragFinished(progress > .28 || centroid.velocity.y < -600);
+            if (active) { dir = ""; return; }
+            if (dir === "down") {
+                const p = Math.max(0, Math.min(1, translation.y / shadeSpan));
+                const vy = centroid.velocity.y;
+                const open = vy < -250 ? false : (p > .25 || vy > 500);
+                dir = "";
+                Hub.endShadeDrag(open, vy);
+                return;
+            }
+            if (dir === "up") {
+                const progress = Math.max(0, -translation.y / (home.height * .55));
+                dir = "";
+                home.dragFinished(progress > .28 || centroid.velocity.y < -600, centroid.velocity.y);
+                return;
+            }
+            dir = "";
+            home.dragFinished(false, 0);
         }
     }
 
@@ -277,7 +300,10 @@ Item {
             property int wanted: home.startPage
             currentIndex: home.startPage
             onMovementEnded: wanted = currentIndex
-            onCountChanged: Qt.callLater(() => { currentIndex = Math.min(wanted, count - 1); positionViewAtIndex(currentIndex, ListView.Beginning); })
+            // Position at once and again after layout, so a new home never shows the Live page for a frame.
+            function settlePage() { if (count < 1) return; currentIndex = Math.min(wanted, count - 1); positionViewAtIndex(currentIndex, ListView.Beginning); }
+            onCountChanged: { settlePage(); Qt.callLater(settlePage); }
+            Component.onCompleted: settlePage()
             onWidthChanged: positionViewAtIndex(currentIndex, ListView.Beginning)
             // A mouse wheel or a touchpad scroll turns one page per notch.
             WheelHandler {

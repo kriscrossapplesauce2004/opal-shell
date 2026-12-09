@@ -82,7 +82,6 @@ Item {
         interactive:!s.dragging&&!s.frontLabel;boundsBehavior:Flickable.StopAtBounds;flickableDirection:Flickable.HorizontalFlick
         Row {
             id:row;height:scroller.height;spacing:s.frontLabel ? 0 : s.islandStyle ? 6 : 4
-            add:Transition {NumberAnimation {properties:"scale";from:.6;to:1;duration:Theme.motion(Theme.durShort);easing.type:Easing.OutCubic}}
             Repeater {
                 id:repeater;model:taskModel
                 Item {
@@ -96,6 +95,9 @@ Item {
                     // Every window of the app is minimized: the button dims until one comes back.
                     readonly property bool allMinimized:group.windows.length>0&&group.windows.every(w=>Hub.minimized(w))
                     opacity:allMinimized ? .55 : 1
+                    // Each new button pops in on its own. A Row add transition can stop part way when keyed rows move, and leave a small or empty button.
+                    scale:1
+                    NumberAnimation on scale {from:.6;to:1;duration:Theme.motion(Theme.durShort);easing.type:Easing.OutCubic}
                     Behavior on opacity {NumberAnimation {duration:Theme.motion(Theme.durShort)}}
                     // Positioner moves and displacement both animate x here.
                     Behavior on x {NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
@@ -146,7 +148,7 @@ Item {
                             Behavior on opacity {NumberAnimation {duration:Theme.motion(130)}}
                             Behavior on scale {NumberAnimation {duration:Theme.motion(170);easing.type:Easing.OutCubic}}
                         }
-                        Image {id:taskIcon;x:task.labeled ? 10 : (parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter;width:s.islandStyle&&!task.labeled&&!s.frontLabel ? 26 : 24;height:width;sourceSize:Qt.size(48,48);source:Quickshell.iconPath(task.group.icon,true)
+                        Image {id:taskIcon;x:task.labeled ? 10 : (parent.width-width)/2;anchors.verticalCenter:parent.verticalCenter;width:s.islandStyle&&!task.labeled&&!s.frontLabel ? 26 : 24;height:width;sourceSize:Qt.size(48,48);source:/^(file:|\/)/.test(task.group.icon||"") ? task.group.icon : Quickshell.iconPath(task.group.icon,true)
                             scale:1
                             Behavior on scale {NumberAnimation {duration:Theme.motion(220);easing.type:Easing.OutCubic}}
                         }

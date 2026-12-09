@@ -24,10 +24,42 @@ Scope {
         openedWorkspace=Hub.status.workspace;
         openedMonitor=Hub.status.activeMonitor||"";
         presentCard=true;
-        Qt.callLater(()=>{if(opened){shadeCard.open();const it=shadeContent.item;if(it&&typeof it.reopen==="function")it.reopen();}});
+        if(Hub.shadeDrag)shadeCard.reveal=Hub.shadeDrag.progress;
+        Qt.callLater(()=>{
+            if(opened){
+                if(!Hub.shadeDrag)shadeCard.open();
+                const it=shadeContent.item;
+                if(it&&typeof it.reopen==="function")it.reopen();
+            }
+        });
     }
     function hideCard() {
-        if(presentCard)shadeCard.close();
+        if(presentCard&&!Hub.shadeDrag)shadeCard.close();
+    }
+    Connections {
+        target:Hub
+        function onShadeDragChanged() {
+            if(Hub.shadeDrag){
+                shadeCard.stopAnimations();
+                if(!shadeScope.presentCard){
+                    shadeScope.openedWorkspace=Hub.status.workspace;
+                    shadeScope.openedMonitor=Hub.status.activeMonitor||"";
+                    shadeScope.presentCard=true;
+                }
+                shadeCard.reveal=Hub.shadeDrag.progress;
+            } else {
+                const speed=Hub.shadeSettleSpeed;
+                if(shadeScope.opened){
+                    const dist=Math.max(0,1-shadeCard.reveal);
+                    shadeCard.enterMs=speed>200 ? Math.round(Math.max(140,Math.min(380,dist*shadeCard.height/speed*1000))) : 380;
+                    shadeCard.open();
+                } else if(shadeScope.presentCard){
+                    const dist=Math.max(0,shadeCard.reveal);
+                    shadeCard.exitMs=speed>200 ? Math.round(Math.max(110,Math.min(240,dist*shadeCard.height/speed*1000))) : 200;
+                    shadeCard.close();
+                }
+            }
+        }
     }
     onOpenedChanged:{if(opened)showCard();else hideCard();}
     Component.onCompleted:if(opened)showCard()
@@ -43,7 +75,8 @@ Scope {
             visible:shadeScope.presentCard&&modelData!==shade.screen
             anchors {top:true;bottom:true;left:true;right:true}
             exclusionMode:ExclusionMode.Ignore
-            WlrLayershell.layer:WlrLayer.Top
+            // Overlay layer: a fullscreen app covers the Top layer, so a card there opens unseen.
+            WlrLayershell.layer:WlrLayer.Overlay
             WlrLayershell.namespace:"opal-shade-dismiss"
             WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
             color:"transparent"
@@ -51,6 +84,8 @@ Scope {
             mask:Region {
                 Region {x:0;y:0;width:modelData.width;height:modelData.height}
                 Region {intersection:Intersection.Subtract;x:0;y:0;width:modelData.width;height:barHeight}
+                // The shelf stays clickable under this click-away surface.
+                Region {intersection:Intersection.Subtract;x:0;y:modelData.height-64;width:modelData.width;height:layoutMode==="desktop" ? 64 : 0}
             }
             MouseArea {anchors.fill:parent;acceptedButtons:Qt.AllButtons;onPressed:Hub.close()}
         }
@@ -66,16 +101,20 @@ Scope {
         visible:shadeScope.presentCard
         anchors {top:true;bottom:true;left:true;right:true}
         exclusionMode:ExclusionMode.Ignore
-        WlrLayershell.layer:WlrLayer.Top
+        // Overlay layer: a fullscreen app covers the Top layer, so a card there opens unseen.
+        WlrLayershell.layer:WlrLayer.Overlay
         // The shade rule enables blur with ignore_alpha, so only painted
         // card pixels blur; the transparent click-away area stays clear.
         WlrLayershell.namespace:"opal-shade"
-        WlrLayershell.keyboardFocus:shadeScope.opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus:shadeScope.opened&&!Hub.shadeDrag ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         color:"transparent"
-        // Keep the real status buttons above this click-away surface.
+        readonly property bool dragOpening:!!Hub.shadeDrag&&Hub.shadeDrag.active&&!Hub.shadeDrag.dismissing
+        // Keep input transparent during an opening pull-down so the bar or home keeps its drag grab.
         mask:Region {
-            Region {x:0;y:0;width:shade.width;height:shade.height}
+            Region {x:0;y:0;width:shade.dragOpening ? 0 : shade.width;height:shade.dragOpening ? 0 : shade.height}
             Region {intersection:Intersection.Subtract;x:0;y:0;width:shade.width;height:shade.barHeight}
+            // The shelf stays clickable; the desktop card sits 72 px above the bottom edge.
+            Region {intersection:Intersection.Subtract;x:0;y:shade.height-64;width:shade.width;height:shade.layoutMode==="desktop" ? 64 : 0}
         }
         // One input surface owns both the card and its outside-click area.
         // Do not mask this window to the card: that sends outside clicks to
@@ -98,16 +137,51 @@ Scope {
             readonly property real fit:shadeContent.item&&shadeContent.item.fitHeight>0 ? shadeContent.item.fitHeight : 460
             // On a desktop the notification pill and the clock pill open their own cards; phones and tablets keep one merged shade.
             readonly property string card:shade.layoutMode==="phone" ? "controls" : Hub.page==="notifications" ? "notifications" : Hub.page==="clock" ? "clock" : "controls"
+            property bool pageSwitching:false
+            onCardChanged:{pageSwitching=true;Qt.callLater(()=>pageSwitching=false);}
             width:shade.phone ? shade.width : Math.min(shade.tablet ? 420 : card==="notifications" ? 420 : card==="clock" ? 400 : 412,shade.width-36)
             height:shade.phone ? shade.height : shade.tablet ? Math.min(fit,shade.height-shade.barHeight-PhoneState.tabletNavHeight-16) : Math.min(fit,shade.height-92)
-            Behavior on height {enabled:shadeCard.reveal>0.99&&!shade.phone;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
+            Behavior on height {enabled:shadeCard.reveal>0.99&&!shade.phone&&shadeContent.status===Loader.Ready&&!shadeCard.pageSwitching;NumberAnimation {duration:Theme.motion(Theme.durMedium);easing.type:Easing.OutCubic}}
             x:shade.phone ? 0 : shade.width-width-(shade.tablet ? 12 : 18)
             y:shade.phone ? 0 : shade.tablet ? shade.barHeight+6 : shade.height-height-72
             radius:shade.phone ? 0 : 32;kind:"shade";translucency:shade.phone ? Hub.prefs.glass : Math.min(.55,Hub.prefs.glass)
             HoverHandler {id:cardHover}
             // Blank space inside the card must not reach the dismiss area.
             MouseArea {anchors.fill:parent;acceptedButtons:Qt.AllButtons}
+            property bool dismissDragging:false
+            DragHandler {
+                id:dismissDrag
+                enabled:shadeScope.opened&&!(Hub.shadeDrag&&!Hub.shadeDrag.dismissing)
+                target:null;xAxis.enabled:false;yAxis.enabled:true;dragThreshold:14
+                grabPermissions:PointerHandler.TakeOverForbidden
+                property real startSceneY:0
+                readonly property real span:shade.phone||shade.tablet ? Math.max(220,shade.height*.45) : Math.max(180,Math.min(280,shadeCard.height*.55))
+                function dragProgress() {
+                    const dy=shade.phone||shade.tablet ? Math.max(0,startSceneY-centroid.scenePosition.y) : Math.max(0,centroid.scenePosition.y-startSceneY);
+                    return Math.max(0,Math.min(1,1-dy/span));
+                }
+                onActiveChanged:{
+                    if(active){
+                        startSceneY=centroid.scenePosition.y;
+                        shadeCard.dismissDragging=true;
+                        Hub.beginShadeDrag(Hub.page,shade.screen,1,true);
+                    } else if(shadeCard.dismissDragging){
+                        shadeCard.dismissDragging=false;
+                        const p=dragProgress();
+                        const vy=centroid.velocity.y;
+                        const keepOpen=shade.phone||shade.tablet ? (vy>250 ? true : (p>0.72&&vy>=-500)) : (vy<-250 ? true : (p>0.72&&vy<=500));
+                        Hub.endShadeDrag(keepOpen,vy);
+                    }
+                }
+                onTranslationChanged:if(active&&shadeCard.dismissDragging)Hub.moveShadeDrag(dragProgress())
+            }
             property real reveal:0
+            property int enterMs:380
+            property int exitMs:200
+            function stopAnimations() {
+                enter.stop();
+                exit.stop();
+            }
             function open() {
                 exit.stop();
                 enter.from=reveal;
@@ -118,11 +192,12 @@ Scope {
                 exit.from=reveal;
                 exit.restart();
             }
-            opacity:reveal;scale:.95+.05*reveal;transformOrigin:shade.phone ? Item.Top : shade.tablet ? Item.TopRight : Item.BottomRight
-            transform:Translate {y:(shade.phone||shade.tablet ? -28 : 32)*(1-shadeCard.reveal)}
-            NumberAnimation {id:enter;target:shadeCard;property:"reveal";to:1;duration:Theme.motion(400);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedDecelerate}
+            opacity:shade.phone ? Math.min(1,reveal*1.6) : shade.tablet ? Math.min(1,reveal*1.5) : reveal
+            scale:shade.phone ? 1 : (shade.tablet ? .96+.04*reveal : .95+.05*reveal);transformOrigin:shade.phone ? Item.Top : shade.tablet ? Item.TopRight : Item.BottomRight
+            transform:Translate {y:(shade.phone ? -Math.min(160,shade.height*.22) : shade.tablet ? -Math.min(120,shadeCard.height*.28) : (shadeCard.dismissDragging||Hub.shadeSettleSpeed>0 ? Math.min(shadeCard.height+72,180) : 32))*(1-shadeCard.reveal)}
+            NumberAnimation {id:enter;target:shadeCard;property:"reveal";to:1;duration:Theme.motion(shadeCard.enterMs);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedDecelerate;onFinished:{shadeCard.enterMs=380;Hub.shadeSettleSpeed=0;}}
             // A closed shade forgets its detail page, so the next open starts at the main sheet.
-            NumberAnimation {id:exit;target:shadeCard;property:"reveal";to:0;duration:Theme.motion(200);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedAccelerate;onFinished:if(!shadeScope.opened){shadeScope.presentCard=false;Hub.controlDetail="";}}
+            NumberAnimation {id:exit;target:shadeCard;property:"reveal";to:0;duration:Theme.motion(shadeCard.exitMs);easing.type:Easing.BezierSpline;easing.bezierCurve:Theme.emphasizedAccelerate;onFinished:if(!shadeScope.opened){shadeScope.presentCard=false;Hub.controlDetail="";shadeCard.exitMs=200;Hub.shadeSettleSpeed=0;}}
             Loader {id:shadeContent;asynchronous:true;anchors.fill:parent;anchors.topMargin:shade.phone ? 48 : 0;anchors.bottomMargin:shade.phone ? PhoneState.navHeight : 0;active:shadeScope.presentCard||shadeScope.warmed;sourceComponent:shadeCard.card==="notifications" ? notificationCard : shadeCard.card==="clock" ? clockCard : controlsCard}
             Component {id:controlsCard;QuickSettings {}}
             Component {id:notificationCard;NotificationSheet {}}

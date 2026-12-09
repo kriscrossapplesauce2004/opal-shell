@@ -21,7 +21,7 @@ if [[ ${1:-} == --stage ]]; then
     stage=${2:?--stage needs a directory}
 fi
 
-[[ -f /usr/include/hyprland/src/desktop/view/Window.hpp ]] || { echo "This Hypr3D source needs the Hyprland 0.56 headers." >&2; exit 1; }
+[[ -f /usr/include/hyprland/src/desktop/view/window/Window.hpp ]] || { echo "This Hypr3D source needs the Hyprland 0.57 headers." >&2; exit 1; }
 
 mkdir -p "$upstream"
 if [[ $(git -C "$upstream" rev-parse HEAD 2>/dev/null) != "$commit" ]]; then

@@ -29,7 +29,10 @@
 #include <hyprland/src/render/pass/PassElement.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/output/Monitor.hpp>
-#include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
+#include <hyprland/src/layout/target/WindowTarget.hpp>
 #include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
@@ -87,6 +90,13 @@ extern "C" {
 #include <vector>
 
 namespace H3D {
+// 0.57 made workspace IDs a variant; the room only compares them, so specials map to -99.
+static int h3dWsNum(const PHLWORKSPACE& ws) {
+    if (!ws) return 0;
+    const auto ID = ws->id();
+    if (const auto* N = std::get_if<Workspace::SWorkspaceNumberedID>(&ID)) return int(N->value);
+    return -99;
+}
 
 static HANDLE PHANDLE = nullptr;
 
@@ -1433,7 +1443,7 @@ static void ghostWindows(
             continue;
         const auto W = EXISTING.window.lock();
         const auto RB = g_roomBoxes.find(EXISTING.id);
-        if (!W || !W->m_target || W->m_target->floating() || RB == g_roomBoxes.end())
+        if (!W || !W->windowTarget() || W->windowTarget()->floating() || RB == g_roomBoxes.end())
             continue;
         const CBox CUR = Compat::currentWindowBox(W);
         if (std::fabs(CUR.x - (RB->second.x + mon->m_position.x)) > 0.5 ||
@@ -1455,7 +1465,7 @@ static void ghostWindows(
         if (!SAVE.window)
             continue; // transient: retried on the next tick
 
-        if (info.window && !info.window->parent()) {
+        if (info.window && !info.window->backend().parent()) {
             const double CX =
                 mon->m_position.x + mon->m_size.x * 0.5 - g_cfgSpawnWidth * 0.5;
             const double CY =
@@ -1494,9 +1504,9 @@ static void unghostWindows() {
         // screen; a pre-existing tiled window must return to its tile.
         // User-initiated floats during the session are not in the set.
         if (g_flagFloated.count(save.id) && !save.wasFloating)
-            if (auto W = save.window.lock(); W && W->m_target &&
-                                             W->m_target->floating())
-                W->m_target->setFloating(false);
+            if (auto W = save.window.lock(); W && W->windowTarget() &&
+                                             W->windowTarget()->floating())
+                W->windowTarget()->setFloating(false);
     }
 
     Compat::restoreWindowLayoutSettle(g_layoutSaves);
@@ -1636,13 +1646,13 @@ static void refreshCaptures(
         const auto NOW = std::chrono::steady_clock::now();
 
         const bool FADING = info.window &&
-            (info.window->alpha(Desktop::View::WINDOW_ALPHA_ACTIVE)
+            (info.window->presentation().alpha(Desktop::View::WINDOW_ALPHA_ACTIVE)
                  ->isBeingAnimated() ||
-                info.window->alpha(Desktop::View::WINDOW_ALPHA_FADE)
+                info.window->presentation().alpha(Desktop::View::WINDOW_ALPHA_FADE)
                  ->isBeingAnimated() ||
-                info.window->alpha(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
-                 ->isBeingAnimated() ||
-                info.window->m_borderFadeAnimationProgress->isBeingAnimated());
+                info.window->presentation().alpha(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
+                 ->isBeingAnimated());
+        // (0.57 no longer exposes the border fade progress on the window.)
 
         if (FADING)
             alphaGrace[info.id] = NOW + std::chrono::milliseconds(200);
@@ -1936,7 +1946,7 @@ static void syncWorld(const PHLMONITOR& mon, float dt) {
         // the primary source lives in the capture layer.
         if (!info.isLayer && info.window) {
             const float R = std::max(
-                0.0f, info.window->rounding() +
+                0.0f, info.window->presentation().rounding() +
                           static_cast<float>(SNAPSHOT->surfaceOffset.x));
 
             auto& C = g_winOutlines[info.id];
@@ -2025,10 +2035,10 @@ static void syncWorld(const PHLMONITOR& mon, float dt) {
             entity.pitch  = POSE->second.pitch;
             entity.roll   = POSE->second.roll;
         }
-        else if (info.window && info.window->parent() &&
-                 !g_world.find(Compat::windowId(info.window->parent())) &&
+        else if (info.window && info.window->backend().parent() &&
+                 !g_world.find(Compat::windowId(info.window->backend().parent())) &&
                  std::any_of(INFOS.begin(), INFOS.end(), [&](const auto& I) {
-                     return I.id == Compat::windowId(info.window->parent());
+                     return I.id == Compat::windowId(info.window->backend().parent());
                  })) {
             // Its parent is new to the room too (both mapped this frame):
             // wait a frame for the parent's pose instead of spawning at the
@@ -2036,8 +2046,8 @@ static void syncWorld(const PHLMONITOR& mon, float dt) {
             continue;
         }
         else if (const auto* DIALOG_PARENT =
-                     info.window && info.window->parent()
-                         ? g_world.find(Compat::windowId(info.window->parent()))
+                     info.window && info.window->backend().parent()
+                         ? g_world.find(Compat::windowId(info.window->backend().parent()))
                          : nullptr) {
             // A dialog (file chooser, preferences) opens just in front of the
             // window that asked for it, facing the same way.
@@ -2538,8 +2548,8 @@ static void startTo2D(const PHLWINDOW& window, bool captureRestoreBox) {
         CBox       RESTORE = IT != g_fsStableBoxes.end() ?
             IT->second : Compat::currentWindowBox(window);
 
-        if (IT == g_fsStableBoxes.end() && window->m_target) {
-            const auto LF = window->m_target->lastFloatingSize();
+        if (IT == g_fsStableBoxes.end() && window->windowTarget()) {
+            const auto LF = window->windowTarget()->lastFloatingSize();
 
             if (LF.x > 5.0 && LF.y > 5.0)
                 RESTORE = CBox{RESTORE.x, RESTORE.y, LF.x, LF.y};
@@ -2557,8 +2567,8 @@ static void startTo2D(const PHLWINDOW& window, bool captureRestoreBox) {
     // the transition's per-frame setWindowBox calls would otherwise
     // re-member intermediate (up to monitor-sized) values, and Hyprland's
     // own FS-exit applies that memory.
-    if (window->m_target)
-        window->m_target->rememberFloatingSize(
+    if (window->windowTarget())
+        window->windowTarget()->rememberFloatingSize(
             {g_fsRestoreBox.w, g_fsRestoreBox.h});
 
     // The screen-covering distance derives from the vertical FOV and the
@@ -2648,7 +2658,7 @@ static void damageWindowsWithLiveAlpha(const PHLMONITOR& mon) {
             continue;
 
         const auto IN_FLIGHT = [&](Desktop::View::eWindowAlpha channel) {
-            return W->alphaValue(channel) != W->alphaGoal(channel);
+            return W->presentation().alphaValue(channel) != W->presentation().alphaGoal(channel);
         };
 
         if (IN_FLIGHT(Desktop::View::WINDOW_ALPHA_FADE) ||
@@ -2673,7 +2683,7 @@ static void pollFullscreen() {
     if (g_active && g_fsPhase == EFullscreenPhase::None) {
         std::unordered_set<std::uintptr_t> FS_NOW;
         for (const auto& W : Desktop::windowState()->windows()) {
-            if (!W || !W->m_isMapped || !g_docks.contains(Compat::windowId(W)) ||
+            if (!W || !W->mapped() || !g_docks.contains(Compat::windowId(W)) ||
                 !Fullscreen::controller()->isFullscreen(W, Fullscreen::FSMODE_FULLSCREEN))
                 continue;
             const auto ID = Compat::windowId(W);
@@ -2694,7 +2704,7 @@ static void pollFullscreen() {
     // A window from another workspace brings its workspace along, or the handoff to 2D would never start.
     if (!FSW && g_active && g_fsPhase == EFullscreenPhase::None) {
         for (const auto& W : Desktop::windowState()->windows()) {
-            if (!W || !W->m_isMapped || !W->m_workspace || W->m_workspace->m_isSpecialWorkspace || W->m_workspace->m_monitor.lock() != MON ||
+            if (!W || !W->mapped() || !W->m_workspace || (W->m_workspace->type() == Workspace::eWorkspaceType::SPECIAL) || W->m_workspace->m_monitor.lock() != MON ||
                 W->m_workspace == MON->m_activeWorkspace || !g_world.find(Compat::windowId(W)) || g_docks.contains(Compat::windowId(W)) ||
                 !Fullscreen::controller()->isFullscreen(W, Fullscreen::FSMODE_FULLSCREEN))
                 continue;
@@ -2708,7 +2718,7 @@ static void pollFullscreen() {
     // monitor-sized slab over everything and make Hyprland hide its neighbours, so the room declines.
     if (g_active && g_fsPhase == EFullscreenPhase::None && !FSW) {
         for (const auto& W : Desktop::windowState()->windows()) {
-            if (W && W->m_isMapped && g_world.find(Compat::windowId(W)) && Fullscreen::controller()->isFullscreen(W, Fullscreen::FSMODE_MAXIMIZED))
+            if (W && W->mapped() && g_world.find(Compat::windowId(W)) && Fullscreen::controller()->isFullscreen(W, Fullscreen::FSMODE_MAXIMIZED))
                 Fullscreen::controller()->setFullscreenMode(W, Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
         }
     }
@@ -2906,7 +2916,7 @@ static void applyFullscreenAnimation() {
             // Hyprland's remembered floating size with intermediate (up to
             // monitor-sized) values. Re-pin the captured PRE-FS size.
             if (auto W2 = g_fsWindow.lock())
-                W2->m_target->rememberFloatingSize(
+                W2->windowTarget()->rememberFloatingSize(
                     {g_fsRestoreBox.w, g_fsRestoreBox.h});
 
             if (Compat::setCursorHidden(false) && g_pHyprRenderer)
@@ -2951,8 +2961,8 @@ static void applyFullscreenAnimation() {
                              Desktop::windowState()->windows()) {
                             if (W3 && W3->m_workspace ==
                                           MON->m_activeWorkspace &&
-                                !W3->m_pinned)
-                                *W3->alpha(
+                                !bool(W3->m_state & Desktop::View::WINDOW_STATE_PINNED))
+                                *W3->presentation().alpha(
                                      Desktop::View::WINDOW_ALPHA_FULLSCREEN) =
                                     1.F;
                         }
@@ -3021,7 +3031,7 @@ static void buildEnterMorph(
     const Vec3  UP   = normalize(cross(CAM.right(), FWD));
     const float MONW = std::max(1.0, mon->m_size.x);
     const float MONH = std::max(1.0, mon->m_size.y);
-    const int   ACTIVE_WS = mon->m_activeWorkspace ? mon->m_activeWorkspace->m_id : 0;
+    const int   ACTIVE_WS = mon->m_activeWorkspace ? h3dWsNum(mon->m_activeWorkspace) : 0;
 
     int   i = 0;
     float minBottomMargin = 0.0f;
@@ -3035,7 +3045,7 @@ static void buildEnterMorph(
         MW.boxRoom = MW.box2D;
         MW.roomScale = configWindowScale();
 
-        const int WIN_WS = (info.window && info.window->m_workspace) ? info.window->m_workspace->m_id : ACTIVE_WS;
+        const int WIN_WS = (info.window && info.window->m_workspace) ? h3dWsNum(info.window->m_workspace) : ACTIVE_WS;
         const int WS_DELTA = (!info.isLayer && !info.attached && ACTIVE_WS != 0) ? (WIN_WS - ACTIVE_WS) : 0;
         MW.onActiveWs = (WS_DELTA == 0);
 
@@ -3170,8 +3180,8 @@ static void beginExit3D() {
     for (auto& SAVE : g_layoutSaves) {
         if (SAVE.wasFloating)
             continue;
-        if (auto W = SAVE.window.lock(); W && W->m_target && !W->m_target->floating())
-            SAVE.box = W->m_target->position();
+        if (auto W = SAVE.window.lock(); W && W->windowTarget() && !W->windowTarget()->floating())
+            SAVE.box = W->windowTarget()->position();
     }
 
     // An interrupted ENTER morph contributes its intended room poses.
@@ -3181,7 +3191,7 @@ static void beginExit3D() {
         g_savedPoses.clear();
     g_viewMorphWins.clear();
 
-    const int ACTIVE_WS = MON->m_activeWorkspace ? MON->m_activeWorkspace->m_id : 0;
+    const int ACTIVE_WS = MON->m_activeWorkspace ? h3dWsNum(MON->m_activeWorkspace) : 0;
     int i = 0;
 
     for (const auto& ENTITY : g_world.entities()) {
@@ -3189,7 +3199,7 @@ static void beginExit3D() {
         MW.roomScale = ENTITY.spawnScale > 0.f ? ENTITY.spawnScale : configWindowScale();
 
         if (auto W = Compat::findWindowById(ENTITY.id)) {
-            const int WIN_WS = W->m_workspace ? W->m_workspace->m_id : ACTIVE_WS;
+            const int WIN_WS = W->m_workspace ? h3dWsNum(W->m_workspace) : ACTIVE_WS;
             MW.onActiveWs = (ACTIVE_WS == 0 || WIN_WS == ACTIVE_WS);
         }
 
@@ -4777,10 +4787,10 @@ static void update3DInner(float dt) {
                     continue;
                 }
 
-                if (ID == g_fsCurrentId || !W->m_target)
+                if (ID == g_fsCurrentId || !W->windowTarget())
                     continue;
 
-                const bool FLOATING = W->m_target->floating();
+                const bool FLOATING = W->windowTarget()->floating();
 
                 if (FLOATING && !g_boxDriven.count(ID))
                     continue; // live box: client resizes stay visible
@@ -4842,7 +4852,7 @@ class CHypr3DPassElement final : public IPassElement {
     CHypr3DPassElement(float alpha, float dt) :
         m_alpha(alpha), m_dt(dt) {}
 
-    std::vector<UP<IPassElement>> draw() override {
+    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
         const auto GATE = [&](const std::string& why) {
             g_lastRenderGate = why;
             reportFramebufferErrorOnce(why);
@@ -4855,7 +4865,7 @@ class CHypr3DPassElement final : public IPassElement {
         if (g_pHyprRenderer->type() != Render::IHyprRenderer::RT_GL)
             return GATE("[hypr3d] renderer is not OpenGL");
 
-        auto& renderData = g_pHyprRenderer->m_renderData;
+        auto& renderData = ctx.m_data;
 
         if (!renderData.currentFB)
             return GATE("[hypr3d] current framebuffer is null");
@@ -4928,11 +4938,11 @@ class CHypr3DPassElement final : public IPassElement {
         return {};
     }
 
-    bool needsLiveBlur() override {
+    bool needsLiveBlur(Render::CRenderContext&) override {
         return false;
     }
 
-    bool needsPrecomputeBlur() override {
+    bool needsPrecomputeBlur(Render::CRenderContext&) override {
         return false;
     }
 
@@ -4944,19 +4954,19 @@ class CHypr3DPassElement final : public IPassElement {
         return EK_CUSTOM;
     }
 
-    bool undiscardable() override {
+    bool undiscardable(Render::CRenderContext&) override {
         return true;
     }
 
-    bool disableSimplification() override {
+    bool disableSimplification(Render::CRenderContext&) override {
         return true;
     }
 
-    std::optional<CBox> boundingBox() override {
+    std::optional<CBox> boundingBox(Render::CRenderContext&) override {
         return std::nullopt;
     }
 
-    CRegion opaqueRegion() override {
+    CRegion opaqueRegion(Render::CRenderContext&) override {
         return {};
     }
 
@@ -5085,8 +5095,8 @@ static void dumpStatus() {
 
             out << " surf=" << SURF.x << "," << SURF.y << "," << SURF.w
                 << "," << SURF.h << " reported="
-                << g_resize.window->m_reportedSize.x << ","
-                << g_resize.window->m_reportedSize.y;
+                << g_resize.window->backend().reportedSize().x << ","
+                << g_resize.window->backend().reportedSize().y;
         }
 
         if (ROOMIT != g_roomBoxes.end())
@@ -5221,21 +5231,21 @@ static void dumpStatus() {
             if (!W3 || W3->m_workspace != MON->m_activeWorkspace)
                 continue;
 
-            const auto WB = W3->m_target ? W3->m_target->position() :
+            const auto WB = W3->windowTarget() ? W3->windowTarget()->position() :
                                            CBox{};
             out << "  win=" << Compat::windowId(W3)
-                << " float=" << (W3->m_isFloating ? 1 : 0)
+                << " float=" << (W3->isFloating() ? 1 : 0)
                 << " aFull="
-                << W3->alphaValue(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
+                << W3->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
                 << " aActive="
-                << W3->alphaValue(Desktop::View::WINDOW_ALPHA_ACTIVE)
+                << W3->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_ACTIVE)
                 << " aFade="
-                << W3->alphaValue(Desktop::View::WINDOW_ALPHA_FADE)
+                << W3->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FADE)
                 << " box=" << WB.x << "," << WB.y << "," << WB.w << ","
                 << WB.h << " lastFloat="
-                << (W3->m_target ? W3->m_target->lastFloatingSize().x : -1.f)
+                << (W3->windowTarget() ? W3->windowTarget()->lastFloatingSize().x : -1.f)
                 << "x"
-                << (W3->m_target ? W3->m_target->lastFloatingSize().y : -1.f)
+                << (W3->windowTarget() ? W3->windowTarget()->lastFloatingSize().y : -1.f)
                 << "\n";
         }
     }
@@ -5646,7 +5656,7 @@ static void updatePointerVisual() {
     g_scene.setPointer({});
 }
 
-static void onRenderStage(eRenderStage stage) {
+static void onRenderStage(eRenderStage stage, Render::CRenderContext& ctx) {
     if (g_capturing)
         return;
 
@@ -5722,6 +5732,7 @@ static void onRenderStage(eRenderStage stage) {
     updatePointerVisual();
 
     g_pHyprRenderer->addPassElement(
+        ctx,
         makeUnique<CHypr3DPassElement>(
             g_diagAlpha,
             dt
@@ -6592,15 +6603,15 @@ static void onKeyboardKey(
     // Some keyboards and layouts report this key as Meta or Hyper. Whatever its name, the keyboard's own state says it is held.
     // The modifier state only catches up after the key's own event, so on the Super key itself the event is the truth,
     // and on every other key the state is.
-    const uint32_t MODS = KEYBOARD->getModifiers();
+    const uint32_t MODS = static_cast<uint32_t>(KEYBOARD->getModifiers());
     if (SYM == XKB_KEY_Super_L || SYM == XKB_KEY_Super_R || SYM == XKB_KEY_Meta_L || SYM == XKB_KEY_Meta_R || SYM == XKB_KEY_Hyper_L || SYM == XKB_KEY_Hyper_R)
         g_superHeld = PRESSED;
     else {
-        g_superHeld = (MODS & HL_MODIFIER_META) != 0;
+        g_superHeld = (MODS & static_cast<uint32_t>(Input::HL_MODIFIER_META)) != 0;
         if (SYM == XKB_KEY_Alt_L)
             g_altHeld = PRESSED;
     }
-    g_keyPlain = !g_superHeld && !(MODS & (HL_MODIFIER_CTRL | HL_MODIFIER_ALT | HL_MODIFIER_META));
+    g_keyPlain = !g_superHeld && !(MODS & (static_cast<uint32_t>(Input::HL_MODIFIER_CTRL) | static_cast<uint32_t>(Input::HL_MODIFIER_ALT) | static_cast<uint32_t>(Input::HL_MODIFIER_META)));
 
     if (FS_2D) {
         if (PRESSED && g_superHeld && (SYM == XKB_KEY_f || SYM == XKB_KEY_Escape)) {
@@ -8108,7 +8119,7 @@ static int luaWindows(lua_State* L) {
             continue;
         const Vec3 N = g_world.normalOf(E.id);
         lua_createtable(L, 0, 9);
-        lua_pushstring(L, W->m_class.c_str());
+        lua_pushstring(L, W->metadata().appID().c_str());
         lua_setfield(L, -2, "class");
         const std::pair<const char*, float> VALUES[] = {{"x", E.center.x}, {"y", E.center.y}, {"z", E.center.z}, {"nx", N.x}, {"ny", N.y},
                                                         {"nz", N.z}, {"width", E.width}, {"height", E.height}};
@@ -8245,14 +8256,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         );
     }
 
-    if (!HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:toggle", dispatchToggle))
-        throw std::runtime_error("[hypr3d] failed to register toggle dispatcher");
-
-    if (!HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:open", dispatchOpen))
-        throw std::runtime_error("[hypr3d] failed to register open dispatcher");
-
-    if (!HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:close", dispatchClose))
-        throw std::runtime_error("[hypr3d] failed to register close dispatcher");
+    // Lua-config Hyprland (0.57+) keeps addDispatcherV2 for ABI only and makes
+    // it fail; the hl.plugin.hypr3d.* Lua functions below are the real entry
+    // points there, so the legacy dispatchers are best-effort.
+    HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:toggle", dispatchToggle);
+    HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:open", dispatchOpen);
+    HyprlandAPI::addDispatcherV2(PHANDLE, "hypr3d:close", dispatchClose);
 
     if (!HyprlandAPI::addLuaFunction(PHANDLE, "hypr3d", "toggle", luaToggle))
         throw std::runtime_error("[hypr3d] failed to register Lua toggle");
@@ -8352,9 +8361,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_evRenderStage =
         Event::bus()->m_events.render.stage.listen(
-            [](eRenderStage stage) {
+            [](Event::SRenderStageEvent event) {
                 try {
-                    onRenderStage(stage);
+                    // 0.57: the draw context rides on the event; stages
+                    // without one (PRE/POST) have nothing to draw into.
+                    if (event.context)
+                        onRenderStage(event.stage, event.context->get());
                 } catch (const std::exception& e) {
                     dumpErrorNow(std::string{"renderStage: "} + e.what());
                 } catch (...) {
@@ -8438,7 +8450,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // IHyprRenderer::beginRender, measured on 0.56.2). `hyprctl plugin unload`
     // calls this from the event loop, between frames, so the element is done.
     if (g_pHyprRenderer)
-        g_pHyprRenderer->m_renderPass.removeAllOfType("Hypr3D");
+        g_pHyprRenderer->context().m_pass.removeAllOfType("Hypr3D");
 
     g_evRenderPre.reset();
     g_evRenderStage.reset();
@@ -8498,8 +8510,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     if (const auto MON = targetMonitor(); MON && MON->m_activeWorkspace) {
         for (auto const& W3 : Desktop::windowState()->windows()) {
             if (W3 && W3->m_workspace == MON->m_activeWorkspace &&
-                !W3->m_pinned)
-                *W3->alpha(Desktop::View::WINDOW_ALPHA_FULLSCREEN) = 1.F;
+                !bool(W3->m_state & Desktop::View::WINDOW_STATE_PINNED))
+                *W3->presentation().alpha(Desktop::View::WINDOW_ALPHA_FULLSCREEN) = 1.F;
         }
     }
 

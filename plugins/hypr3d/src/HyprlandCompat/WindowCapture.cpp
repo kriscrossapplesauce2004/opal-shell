@@ -2,7 +2,7 @@
 
 #include "HyprlandCompat/WindowsCompat.hpp"
 
-#include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/protocols/LayerShell.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -349,7 +349,7 @@ class CHiddenWorkspaceGuard {
   public:
     CHiddenWorkspaceGuard(const PHLWINDOW& window, const PHLMONITOR& monitor) {
         const auto WS = window ? window->m_workspace : nullptr;
-        if (!WS || !monitor || WS == monitor->m_activeWorkspace || WS == monitor->m_activeSpecialWorkspace || window->m_pinned)
+        if (!WS || !monitor || WS == monitor->m_activeWorkspace || WS == monitor->m_activeSpecialWorkspace || bool(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
             return;
         m_workspace = WS;
         m_offset    = WS->m_renderOffset->value();

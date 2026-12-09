@@ -29,7 +29,7 @@ Scope {
             screen: modelData; visible: Activities.cardOpen
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.layer: WlrLayer.Top
+            WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "opal-activity-dismiss"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             color: "transparent"
@@ -49,7 +49,7 @@ Scope {
         implicitWidth: 420
         implicitHeight: Math.min(column.implicitHeight + 8, (screen ? screen.height : 900) - 120)
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "opal-activity"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"

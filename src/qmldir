@@ -175,7 +175,7 @@ SnapLayoutsCard 1.0 SnapLayoutsCard.qml
 SnapPreview 1.0 SnapPreview.qml
 SnapAssist 1.0 SnapAssist.qml
 NavTriangle 1.0 NavTriangle.qml
-TabletLauncher 1.0 TabletLauncher.qml
+TouchLauncher 1.0 TouchLauncher.qml
 WorkspaceSwitcher 1.0 WorkspaceSwitcher.qml
 WorkspaceCard 1.0 WorkspaceCard.qml
 WorkspaceCardWindow 1.0 WorkspaceCardWindow.qml

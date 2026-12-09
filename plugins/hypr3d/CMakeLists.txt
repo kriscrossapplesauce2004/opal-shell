@@ -116,6 +116,7 @@ add_library(hypr3d SHARED
     src/Render/Hud.cpp
     src/Render/MapModel.cpp
     src/Render/Pipeline.cpp
+    src/Render/LiveGI.cpp
     src/Render/PlayerModel.cpp
     src/World/MapCollision.cpp
     src/World/Camera.cpp
